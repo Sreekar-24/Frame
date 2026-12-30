@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Spin a wheel for a random number, or let it pick your next film from Letterboxd's Top 500.">
+<title>Jackpot Spinner — Movie Roulette</title>
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<main class="app">
+  <div class="eyebrow">✦ THE ULTIMATE LUCKY DRAW ✦</div>
+  <h1>JACKPOT SPINNER</h1>
+  <p class="subtitle">Spin for a number. Or let fate choose your next great film.</p>
+
+  <div class="modes" role="group" aria-label="Mode">
+    <button id="numberMode" class="active" type="button" aria-pressed="true">123 Number Draw</button>
+    <button id="movieMode" type="button" aria-pressed="false">🎬 Movie Roulette</button>
+  </div>
+
+  <div class="wheel-wrap"><div class="pointer"></div><canvas id="wheel" aria-hidden="true"></canvas><div class="hub"></div></div>
+
+  <div class="panel">
+    <div id="numberControls" class="range">
+      <div><label for="min">MINIMUM</label><input id="min" type="number" value="1" step="1"></div><span>TO</span>
+      <div><label for="max">MAXIMUM</label><input id="max" type="number" value="100" step="1"></div>
+    </div>
+    <p id="movieNote" class="mode-note hidden"></p>
+
+    <button class="primary" id="spin" type="button">✦ SPIN THE WHEEL ✦</button>
+
+    <div class="result">
+      <div class="result-label" id="resultLabel">THE WINNING NUMBER</div>
+      <div class="winner" id="winner">?</div>
+      <div class="status" id="status" role="status" aria-live="polite">Ready for the lucky draw?</div>
+    </div>
+
+    <section id="movieCard" class="movie-card" aria-label="Selected movie">
+      <div class="movie-hero">
+        <div class="poster-frame">
+          <span class="poster-placeholder" id="posterPlaceholder">No poster</span>
+          <img class="poster" id="poster" alt="" decoding="async" hidden>
+        </div>
+        <div class="movie-info">
+          <div class="movie-top"><span class="rank" id="movieRank"></span><span class="year" id="movieYear"></span></div>
+          <h2 class="movie-title" id="movieTitle"></h2>
+          <p class="tagline" id="tagline"></p>
+          <p class="synopsis" id="synopsis"></p>
+          <div class="meta-grid">
+            <div><div class="meta-label">DIRECTOR</div><div class="meta-value" id="director"></div></div>
+            <div><div class="meta-label">RUNTIME / COUNTRY</div><div class="meta-value" id="runtimeCountry"></div></div>
+            <div class="full-row"><div class="meta-label">GENRES</div><div class="genres" id="genres"></div></div>
+            <div class="full-row"><div class="meta-label">CAST</div><div class="meta-value" id="cast"></div></div>
+          </div>
+          <div class="movie-actions">
+            <a class="movie-link" id="letterboxdLink" target="_blank" rel="noopener noreferrer">LETTERBOXD ↗</a>
+            <a class="movie-link" id="tmdbLink" target="_blank" rel="noopener noreferrer">TMDB ↗</a>
+            <button class="small-btn" id="watchedBtn" type="button" aria-pressed="false">MARK AS WATCHED</button>
+            <button class="small-btn" id="removeMovie" type="button">REMOVE FROM WATCHLIST</button>
+          </div>
+          <p class="metadata-note" id="metadataNote"></p>
+        </div>
+      </div>
+    </section>
+
+    <div id="numberHistoryBlock"><div class="result-label history-label">RECENT DRAWS</div><div class="history" id="history"></div></div>
+
+    <section id="watchlist" class="watchlist hidden" aria-label="Your watchlist">
+      <div class="watch-head"><h2>🎬 YOUR WATCHLIST</h2><span class="watch-count" id="watchCount">0 movies saved</span></div>
+      <div class="watch-items" id="watchItems"></div>
+    </section>
+
+    <div class="source-line">
+      <span id="listStatus" class="source-pill">Loading…</span>
+      <a href="https://letterboxd.com/official/list/letterboxds-top-500-films/" target="_blank" rel="noopener noreferrer">Official Letterboxd Top 500 ↗</a>
+    </div>
+  </div>
+
+  <footer class="footer">
+    <p>RANDOM LUCK • OFFICIAL LIST SOURCE • YOUR PERSONAL FILM WATCHLIST</p>
+    <p class="credits">
+      Rankings from <a href="https://letterboxd.com/official/list/letterboxds-top-500-films/" target="_blank" rel="noopener noreferrer">Letterboxd's Top 500</a>.
+      Movie details and posters from <a href="https://www.themoviedb.org" target="_blank" rel="noopener noreferrer">TMDB</a>.
+      This product uses the TMDB API but is not endorsed or certified by TMDB.
+    </p>
+  </footer>
+</main>
+<script src="./movie-data.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>
