@@ -29,6 +29,15 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Node comes preinstalled on ubuntu-latest; the app code has no npm dependencies.
+      - name: Test app code (Node)
+        run: |
+          node --version
+          node --test tests/core.test.js tests/library.test.js
+
+      - name: Test build script (Python)
+        run: python -m unittest discover -s tests -v
+
       - name: Restore TMDB cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

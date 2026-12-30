@@ -1,0 +1,7 @@
+{
+  "_comment": "Pin a Letterboxd film to a TMDB movie id when title search can't find it. Key = Letterboxd slug; year must match the CSV. IDs cross-checked via Wikidata (P6127 Letterboxd ID -> P4947 TMDB movie ID).",
+  "apur-sansar": { "tmdbId": 896, "year": "1959" },
+  "puella-magi-madoka-magica-the-movie-part-iii-rebellion": { "tmdbId": 212162, "year": "2013" },
+  "three-colours-red": { "tmdbId": 110, "year": "1994" },
+  "jeanne-dielman-23-quai-du-commerce-1080-bruxelles": { "tmdbId": 44012, "year": "1975" }
+}
