@@ -1,4 +1,4 @@
-/* Frame+ · Cinematic. Minimal. Yours.
+/* Frame · Cinematic. Minimal. Yours.
  * Design system: ink-black surfaces, lime accent, DM Serif Display / Inter / IBM Plex Mono.
  * Dynamic values (images, genre hues, motion offsets) arrive as custom properties set through CSSOM,
  * so the Content Security Policy can keep style-src 'self'. */

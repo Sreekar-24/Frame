@@ -1,6 +1,6 @@
 "use strict";
 /*
- * MovieRoulette core: pure data helpers with no DOM access.
+ * Frame core: pure data helpers with no DOM access.
  * Loaded in the browser as MR.core and in Node tests through require().
  * Everything that comes from movie-data.js is validated here, even though our own build creates it.
  */

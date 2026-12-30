@@ -218,7 +218,7 @@
         ? "Your library is saved in this browser only. Export a backup to move it to another device."
         : "Storage is blocked in this browser, so changes will be lost when you close the tab. Export a backup to keep them."),
       h("div.btn-row",
-        h("button.btn", { type: "button", onclick: () => downloadText(`movieroulette-backup-${new Date().toISOString().slice(0, 10)}.json`, lib.exportJson()) },
+        h("button.btn", { type: "button", onclick: () => downloadText(`frame-backup-${new Date().toISOString().slice(0, 10)}.json`, lib.exportJson()) },
           icon("download", 16), "Export"),
         h("button.btn", { type: "button", onclick: () => pick(true) }, icon("upload", 16), "Import & merge"),
         h("button.btn", { type: "button", onclick: () => confirmDialog("Replace your library?", "Importing will replace everything currently saved in this browser.", "Choose file", () => pick(false)) },

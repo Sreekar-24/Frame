@@ -1,6 +1,6 @@
 "use strict";
 /*
- * MovieRoulette TMDB client for the browser: live search and film details, plus a small store that keeps
+ * Frame TMDB client for the browser: live search and film details, plus a small store that keeps
  * TMDB films which are in the user's library but not in the built catalogue, so they survive a reload.
  * No DOM access. Loaded as MR.tmdb in the browser and through require() in Node tests.
  *
@@ -97,13 +97,14 @@
   }
 
   // ---------- Store for library films that are not in the built catalogue ----------
-  const STORE_KEY = "movieroulette-tmdb-films-v1";
+  const STORE_KEY = "frame-tmdb-films-v1";
+  const PREVIOUS_STORE_KEY = "movieroulette-tmdb-films-v1"; // before the rename to Frame; still read
   const STORE_LIMIT = 2000;
 
   /** Raw film records saved by writeStore. Returned records are still untrusted: sanitize them before use. */
   function readStore(storage) {
     try {
-      const data = JSON.parse(storage?.getItem(STORE_KEY) || "null");
+      const data = JSON.parse(storage?.getItem(STORE_KEY) || storage?.getItem(PREVIOUS_STORE_KEY) || "null");
       return Array.isArray(data?.films)
         ? data.films.filter((f) => f && typeof f === "object" && !Array.isArray(f)).slice(0, STORE_LIMIT)
         : [];
@@ -128,5 +129,5 @@
     return match ? Number(match[1]) : 0;
   }
 
-  return { API, TOKEN_RE, TmdbError, createClient, STORE_KEY, STORE_LIMIT, readStore, writeStore, idFromKey };
+  return { API, TOKEN_RE, TmdbError, createClient, STORE_KEY, PREVIOUS_STORE_KEY, STORE_LIMIT, readStore, writeStore, idFromKey };
 });

@@ -124,6 +124,13 @@ test("store round-trips films, drops junk and survives bad storage", () => {
   assert.equal(T.writeStore({ setItem() { throw new Error("QuotaExceededError"); } }, []), false);
   T.writeStore(storage, Array.from({ length: T.STORE_LIMIT + 5 }, (_, i) => ({ tmdbId: i + 1 })));
   assert.equal(T.readStore(storage).length, T.STORE_LIMIT);
+  // Films saved before the rename to Frame are still read, until the new key is written.
+  const old = new MemoryStorage();
+  old.setItem(T.PREVIOUS_STORE_KEY, JSON.stringify({ films: [{ tmdbId: 603 }] }));
+  assert.deepEqual(T.readStore(old), [{ tmdbId: 603 }]);
+  T.writeStore(old, [{ tmdbId: 7 }]);
+  assert.deepEqual(T.readStore(old), [{ tmdbId: 7 }]);
+  assert.equal(T.STORE_KEY, "frame-tmdb-films-v1");
 });
 
 test("idFromKey only accepts tmdb-<digits>", () => {

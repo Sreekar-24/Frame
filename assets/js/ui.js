@@ -1,6 +1,6 @@
 "use strict";
 /*
- * MovieRoulette UI toolkit: element builder, icons, film cards, star ratings, toasts and dialogs.
+ * Frame UI toolkit: element builder, icons, film cards, star ratings, toasts and dialogs.
  * Text always goes in through textContent; nothing here uses innerHTML.
  */
 (function (root) {
@@ -39,7 +39,7 @@
     return node;
   }
 
-  // ---------- Frame+ icon set ----------
+  // ---------- Frame icon set ----------
   // 24x24 grid, 1.75 strokes, round joins. Each part is its own <path class="ip ip-N"> so CSS can
   // animate parts separately (the eye's pupil, dice pips, the frame's star). "f:" parts are filled.
   const ICONS = {

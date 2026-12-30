@@ -1,6 +1,6 @@
 "use strict";
 /*
- * MovieRoulette library: the user's watchlist, statuses, priorities, ratings, notes, custom lists
+ * Frame library: the user's watchlist, statuses, priorities, ratings, notes, custom lists
  * and spin history. Stored in localStorage (this browser only), validated on every load and import.
  * Loaded in the browser as MR.library and in Node tests through require().
  */
@@ -9,7 +9,8 @@
   if (typeof module === "object" && module.exports) module.exports = api;
   else (root.MR = root.MR || {}).library = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, () => {
-  const STORAGE_KEY = "movieroulette-library-v1";
+  const STORAGE_KEY = "frame-library-v1";
+  const PREVIOUS_KEY = "movieroulette-library-v1"; // before the rename to Frame; migrated on first load
   const LEGACY_KEY = "jackpot-movie-watchlist-v3";
   const STATUSES = ["watchlist", "watching", "watched"];
   const STATUS_LABELS = { watchlist: "Watchlist", watching: "Watching", watched: "Watched" };
@@ -105,6 +106,13 @@
       try {
         const raw = this.storage?.getItem(STORAGE_KEY);
         if (raw) return sanitizeState(JSON.parse(raw));
+        const previous = this.storage?.getItem(PREVIOUS_KEY);
+        if (previous) {
+          // Copy (don't move) the library to the new key, so nothing is lost if the write fails.
+          this.state = sanitizeState(JSON.parse(previous));
+          this._save();
+          return this.state;
+        }
         const legacy = this.storage?.getItem(LEGACY_KEY);
         if (legacy) {
           const migrated = migrateLegacy(JSON.parse(legacy), this.now());
@@ -351,7 +359,7 @@
     }
 
     exportJson() {
-      return JSON.stringify({ app: "MovieRoulette", exportedAt: new Date(this.now()).toISOString(), ...this.state }, null, 2);
+      return JSON.stringify({ app: "Frame", exportedAt: new Date(this.now()).toISOString(), ...this.state }, null, 2);
     }
 
     /** Replace (or merge into) the library from a backup. Returns the number of films imported. */
@@ -364,7 +372,7 @@
         throw new Error("That file is not valid JSON.");
       }
       const incoming = sanitizeState(parsed);
-      if (!Object.keys(incoming.films).length && !incoming.lists.length) throw new Error("No MovieRoulette data found in that file.");
+      if (!Object.keys(incoming.films).length && !incoming.lists.length) throw new Error("No Frame library data found in that file.");
       if (merge) {
         for (const [key, entry] of Object.entries(incoming.films)) {
           if (!this.state.films[key]) this.state.order.push(key);
@@ -391,6 +399,6 @@
 
   return {
     Library, sanitizeState, migrateLegacy, emptyState,
-    STORAGE_KEY, LEGACY_KEY, STATUSES, STATUS_LABELS, PRIORITY_LABELS, LIST_COLORS, MAX_NOTE,
+    STORAGE_KEY, PREVIOUS_KEY, LEGACY_KEY, STATUSES, STATUS_LABELS, PRIORITY_LABELS, LIST_COLORS, MAX_NOTE,
   };
 });

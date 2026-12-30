@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Build the static MovieRoulette site: movie-data.js plus local poster and backdrop images.
+"""Build the static Frame site: movie-data.js plus local poster and backdrop images.
 
 Reads letterboxd-top-500.csv and, when TMDB_READ_ACCESS_TOKEN is set, adds TMDB details
 (credits, keywords, ratings, links) and downloads posters and backdrops. Without a token it
 builds a list-only site, so the page still works.
 
-With --extra N it also adds TMDB's N top-rated films as a second catalogue. Their filterable fields
+With --extra N it also adds N more TMDB films as a second catalogue: TMDB's top-rated films (Top 500
+films left out), topped up with its most-voted films. Their filterable fields
 go into movie-data.js; everything else (cast, synopsis, keywords...) goes into data/details-<n>.json
 chunks that the page loads when one of those films is opened. Their images come from the TMDB CDN.
 
@@ -48,7 +49,7 @@ SITE_DIRS = ("assets",)
 API = "https://api.themoviedb.org/3"
 IMG = "https://image.tmdb.org/t/p/"
 IMAGE_SIZES = {"posters": "w500", "backdrops": "w1280"}
-USER_AGENT = "MovieRoulette/3.0 (+https://github.com/Sreekar-24/MovieRoulette)"
+USER_AGENT = "Frame/3.0 (+https://github.com/Sreekar-24/Frame)"
 IMAGE_PATH_RE = re.compile(r"^/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)$")
 IMDB_RE = re.compile(r"^tt\d{6,10}$")
 YOUTUBE_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
@@ -58,8 +59,15 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024
 WORKERS = 8
 SCHEMA = 4  # bump when the cached details format changes, so old entries are refetched
 TOKEN_RE = re.compile(r"^[A-Za-z0-9._-]{20,1000}$")
-MAX_EXTRA = 10000  # TMDB serves at most 500 pages of 20 results
+MAX_EXTRA = 10000
+MAX_PAGES = 500  # TMDB serves at most 500 pages of any list
 PAGE_SIZE = 20
+# Ranked TMDB lists for the extra catalogue, in order. The second tops up the first (see catalogue_ids).
+CATALOGUE_SOURCES = (
+    ("/movie/top_rated", {"language": "en-US"}),
+    ("/discover/movie", {"language": "en-US", "sort_by": "vote_count.desc", "include_adult": "false",
+                         "include_video": "false"}),
+)
 CHUNK_SIZE = 500  # extra films per data/details-<n>.json file
 # Fields of an extra film kept in movie-data.js (used by search, filters and cards). The rest go into chunks.
 INDEX_FIELDS = ("tmdbId", "title", "originalTitle", "releaseDate", "runtime", "genres", "countries",
@@ -292,38 +300,63 @@ def fetch_movie(client: TmdbClient, movie_id: int) -> dict:
     return trim_details(detail)
 
 
-def top_rated_ids(client: TmdbClient, count: int, workers: int = 8) -> list[int]:
-    """The ids of TMDB's `count` top-rated films, in TMDB's order, without duplicates or adult titles.
+def ranked_ids(client: TmdbClient, path: str, params: dict, count: int, skip: set[int] | frozenset = frozenset(),
+               workers: int = 8) -> list[int]:
+    """Up to `count` film ids from a paged TMDB list (`path`), in TMDB's order.
 
-    A page that fails after retries is skipped (its films are simply missing); a 401 stops the build.
+    Ids in `skip`, duplicates and adult titles are left out. Pages are fetched in batches until there are
+    enough ids or the list ends (TMDB serves at most MAX_PAGES pages). A page that fails after retries is
+    skipped (its films are simply missing); a 401 stops the build.
     """
-    wanted_pages = max(1, -(-min(count, MAX_EXTRA) // PAGE_SIZE))
-    params = {"language": "en-US"}
-    first = client.get("/movie/top_rated", {**params, "page": 1})
-    total = min(int(first.get("total_pages") or 1), 500, wanted_pages)
-    pages = {1: first.get("results") or []}
-
-    def page(number: int) -> tuple[int, list]:
-        try:
-            return number, client.get("/movie/top_rated", {**params, "page": number}).get("results") or []
-        except AuthError:
-            raise
-        except Exception as exc:  # one missing page must not stop the build
-            print(f"WARN: top-rated page {number} failed ({type(exc).__name__}: {exc})")
-            return number, []
-
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        for number, results in pool.map(page, range(2, total + 1)):
-            pages[number] = results
     ids: list[int] = []
-    seen: set[int] = set()
-    for number in sorted(pages):
-        for item in pages[number]:
+    seen = set(skip)
+
+    def take(results: list) -> None:
+        for item in results:
             movie_id = item.get("id") if isinstance(item, dict) else None
             if isinstance(movie_id, int) and not isinstance(movie_id, bool) and movie_id > 0 \
                     and movie_id not in seen and not item.get("adult"):
                 seen.add(movie_id)
                 ids.append(movie_id)
+
+    def page(number: int) -> list:
+        try:
+            return client.get(path, {**params, "page": number}).get("results") or []
+        except AuthError:
+            raise
+        except Exception as exc:  # one missing page must not stop the build
+            print(f"WARN: {path} page {number} failed ({type(exc).__name__}: {exc})")
+            return []
+
+    if count <= 0:
+        return []
+    first = client.get(path, {**params, "page": 1})
+    total = max(1, min(int(first.get("total_pages") or 1), MAX_PAGES))
+    take(first.get("results") or [])
+    number = 2
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        while len(ids) < count and number <= total:
+            batch = range(number, min(total, number + -(-(count - len(ids)) // PAGE_SIZE) - 1) + 1)
+            for results in pool.map(page, batch):  # map keeps page order
+                take(results)
+            number = batch.stop
+    return ids[:count]
+
+
+def catalogue_ids(client: TmdbClient, count: int, skip: set[int], workers: int = 8) -> list[int]:
+    """Ids for the extra catalogue: TMDB's top-rated films, topped up with its most-voted films.
+
+    One TMDB list serves at most MAX_PAGES * PAGE_SIZE (10,000) films, and the Top 500 films are left out,
+    so top rated alone falls short of `count`.
+    """
+    ids: list[int] = []
+    seen = set(skip)
+    for path, params in CATALOGUE_SOURCES:
+        if len(ids) >= count:
+            break
+        more = ranked_ids(client, path, params, count - len(ids), seen, workers)
+        ids.extend(more)
+        seen.update(more)
     return ids[:count]
 
 
@@ -521,8 +554,8 @@ def parse_args() -> argparse.Namespace:
 def build_extra(builder: Builder, client: TmdbClient, count: int, known_ids: set[int],
                 out_dir: Path) -> tuple[list[dict], list[str]]:
     """Fetch the extra catalogue, write data/details-<n>.json chunks and return the movie-data.js entries."""
-    ids = [i for i in top_rated_ids(client, count + len(known_ids)) if i not in known_ids][:count]
-    print(f"Fetching details for {len(ids)} TMDB top-rated films", flush=True)
+    ids = catalogue_ids(client, count, set(known_ids))
+    print(f"Fetching details for {len(ids)} TMDB catalogue films", flush=True)
     found: list[dict] = []
     problems: list[str] = []
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
@@ -599,7 +632,7 @@ def main() -> int:
             return 1
     (out_dir / "config.js").write_text(config_js(token if args.embed_token else None), encoding="utf-8")
     payload = {
-        "source": "Letterboxd Top 500 CSV" + (" + TMDB metadata" if client else "") + (" + TMDB top rated" if extra else ""),
+        "source": "Letterboxd Top 500 CSV" + (" + TMDB metadata" if client else "") + (" + TMDB catalogue" if extra else ""),
         "tmdb": client is not None,
         "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "tmdbGenres": genres,

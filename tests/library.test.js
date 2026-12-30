@@ -150,7 +150,7 @@ test("import merge keeps existing films and unions list items", () => {
 test("import rejects invalid, empty and oversized files", () => {
   const { lib } = make();
   assert.throws(() => lib.importJson("{not json"), /not valid JSON/);
-  assert.throws(() => lib.importJson("{}"), /No MovieRoulette data/);
+  assert.throws(() => lib.importJson("{}"), /No Frame library data/);
   assert.throws(() => lib.importJson("x".repeat(5_000_001)), /too large/);
 });
 
@@ -180,6 +180,19 @@ test("migrates the old Jackpot Spinner watchlist", () => {
   assert.equal(lib.statusOf("seven-samurai"), "watchlist");
   assert.equal(Object.keys(lib.state.films).length, 2);
   assert.ok(storage.getItem(L.STORAGE_KEY), "migrated data is saved under the new key");
+});
+
+test("moves a library saved under the pre-rename MovieRoulette key to the Frame key", () => {
+  assert.equal(L.STORAGE_KEY, "frame-library-v1");
+  const old = JSON.stringify({ films: { harakiri: { status: "watched", rating: 9 } }, order: ["harakiri"], lists: [] });
+  const { lib, storage } = make({ [L.PREVIOUS_KEY]: old, [L.LEGACY_KEY]: JSON.stringify([{ key: "https://letterboxd.com/film/ran/" }]) });
+  assert.equal(lib.statusOf("harakiri"), "watched");
+  assert.equal(lib.statusOf("ran"), "", "the newer key wins over the Jackpot Spinner one");
+  assert.equal(JSON.parse(storage.getItem(L.STORAGE_KEY)).films.harakiri.rating, 9);
+  assert.ok(storage.getItem(L.PREVIOUS_KEY), "the old copy is kept");
+  // Once the new key exists, it is the one that's read.
+  lib.setStatus("ran", "watchlist");
+  assert.equal(new L.Library(storage).statusOf("ran"), "watchlist");
 });
 
 test("corrupt storage starts empty, and failed writes keep working in memory", () => {

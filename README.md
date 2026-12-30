@@ -1,17 +1,17 @@
-# Frame+
+# Frame
 
-*Cinema, for the curious.* Frame+ (repository: MovieRoulette) is a cinematic site for [Letterboxd's Top 500](https://letterboxd.com/official/list/letterboxds-top-500-films/) and about 10,000 more films from TMDB: discover, track and rate the films, and let the roulette pick tonight's film.
+*Cinema, for the curious.* Frame (formerly MovieRoulette) is a cinematic site for [Letterboxd's Top 500](https://letterboxd.com/official/list/letterboxds-top-500-films/) and 10,000 more films from TMDB: discover, track and rate the films, and let the roulette pick tonight's film.
 
 - **Design**: ink-black surfaces with a lime accent; DM Serif Display, Inter and IBM Plex Mono (self-hosted). A left rail on desktop becomes an icon rail on tablets and a bottom tab bar on phones. Motion includes scroll reveals, 3D poster tilt with a sheen, poster-coloured glows, rows where neighbouring cards shift on hover, genre tiles in each genre's own gradient, a Ken Burns hero, action bursts and roulette confetti. All of it is turned off under `prefers-reduced-motion`.
-- **Catalogue**: the Letterboxd Top 500 (ranked), plus TMDB's 10,000 top-rated films. Any other film can be found through live TMDB search.
+- **Catalogue**: the Letterboxd Top 500 (ranked), plus 10,000 more TMDB films: its top-rated list, topped up with its most-voted films. Any other film can be found through live TMDB search.
 - **Home**: film of the day, your watchlist ("Up next") and shelves such as the Top 25, by decade and by genre.
 - **Browse**: search, filters (genre with any/all matching, decade, runtime, TMDB rating, Letterboxd rank, country, language, your library status and lists), sorting, and grid or list view. Filters are kept in the URL, so a filtered view can be bookmarked or shared. A text search also shows "More from TMDB": matching films outside the catalogue, with paging.
-- **Film pages**: poster, backdrop, synopsis, cast and crew, trailer, links to Letterboxd, TMDB and IMDb, and similar films. Films outside the Top 500 load their full details when you open them.
+- **Film pages**: poster, backdrop, synopsis, cast and crew, trailer, links to Letterboxd, TMDB and IMDb, and similar films. Films outside the Top 500 load their full details when you open them. A link to a film that doesn't exist shows a "Film not found" page; a network failure shows "Couldn't load film" with a Try again button.
 - **Person pages**: every catalogue film a director, writer, actor, composer, cinematographer or editor worked on.
 - **Library**: Watchlist, Watching and Watched shelves, half-star ratings, likes, priorities, notes, and your own lists. Drag or use the arrow buttons to reorder. Export and import a JSON backup.
 - **Roulette**: spin across all films, your watchlist, a list, a person's films or the current filters, with options such as skipping films you've watched. Your last 50 spins are kept.
 
-Your library is stored only in your browser (`localStorage`). It is never sent anywhere. Films you add from live search are saved in your browser too, so they are still there after a reload. A watchlist saved by the old "Jackpot Spinner" version is migrated automatically the first time the new site loads.
+Your library is stored only in your browser (`localStorage`). It is never sent anywhere. Films you add from live search are saved in your browser too, so they are still there after a reload. A watchlist saved by the old "Jackpot Spinner" version is migrated automatically the first time the new site loads, and so is a library saved before the rename from MovieRoulette to Frame.
 
 It is a static site hosted on **GitHub Pages**. The Top 500's details and images are fetched from TMDB **when the site is built** and stored with the site. The 10,000 extra films are also built in: their search and filter fields are in `movie-data.js`, and the rest of their details are in `data/details-<n>.json` files that load when needed. Their images come from TMDB's image CDN. Only live search and films outside the catalogue call the TMDB API from the browser (see [Security](#security) for the public token this needs).
 
@@ -28,7 +28,7 @@ GitHub secret)                                                         │
 ```
 
 - The TMDB token is stored as a GitHub Actions secret. The workflow builds with `--embed-token`, which also writes it into the public `config.js` so the browser can search TMDB live. Build without `--embed-token` to keep it private; live search is then turned off and the rest of the site still works.
-- The workflow builds with `--extra 10000`: TMDB's top-rated list, minus films already in the Top 500. If fewer than 80% of these films arrive, the build fails and the live site stays as it was.
+- The workflow builds with `--extra 10000`. TMDB serves at most 10,000 films (500 pages) from any one list, and the Top 500 films are left out, so the top-rated list alone gives about 9,200. The build tops the catalogue up with TMDB's most-voted films (`/discover/movie`, `sort_by=vote_count.desc`) until it has 10,000. If fewer than 80% of these films arrive, the build fails and the live site stays as it was.
 - `movie-data.js`, `config.js`, `data/`, `posters/` and `backdrops/` are **build output**. They are not committed to git; they ship only in the Pages deployment.
 - Results are cached between runs for 30 days, so rebuilds are quick and call TMDB much less.
 - `tmdb-overrides.json` pins the TMDB id for films that the title and year search matches wrongly. Each entry is keyed by Letterboxd slug and must repeat the CSV year, so a stale entry fails the build instead of silently pointing at the wrong film.
@@ -57,7 +57,7 @@ GitHub secret)                                                         │
 
 **Actions → Build and deploy to GitHub Pages → Run workflow**. The workflow also runs on every push to `main` and on the 1st of each month.
 
-The site will be at **https://sreekar-24.github.io/MovieRoulette/**.
+The site will be at **https://sreekar-24.github.io/Frame/**. The old `/MovieRoulette/` address no longer serves the site: GitHub redirects the repository after a rename, but not its Pages URL.
 
 If the secret is missing, the build still succeeds and publishes a list-only site: browsing, the library and the roulette all work, but there are no posters or details. If the secret is set but TMDB rejects it, or fewer than 400 posters download, the build fails and the live site stays as it was.
 
@@ -83,7 +83,7 @@ unset TMDB_READ_ACCESS_TOKEN
 python3 -m http.server 8000 --directory _site
 ```
 
-Then open <http://localhost:8000>. Leave the token out to build a list-only version. Options: `--out`, `--cache`, `--max-age-days`, `--min-posters`, `--extra N` (add TMDB's N top-rated films, up to 10,000; the first run takes a while, later runs use the cache) and `--embed-token` (turn on live search; this makes the token public) (see `--help`).
+Then open <http://localhost:8000>. Leave the token out to build a list-only version. Options: `--out`, `--cache`, `--max-age-days`, `--min-posters`, `--extra N` (add N more TMDB films, up to 10,000; the first run takes a while, later runs use the cache) and `--embed-token` (turn on live search; this makes the token public) (see `--help`).
 
 ## Tests
 
@@ -116,7 +116,7 @@ python -m unittest discover -s tests -v                                   # buil
 | Path | Purpose |
 |---|---|
 | `index.html` | Page shell and Content-Security-Policy |
-| `assets/css/app.css` | All styles: the Frame+ design system, layout, motion and breakpoints |
+| `assets/css/app.css` | All styles: the Frame design system, layout, motion and breakpoints |
 | `assets/fonts/` | Self-hosted fonts (SIL Open Font License; see its README) |
 | `assets/js/motion.js` | Scroll reveals, tilt, spotlights, magnetic buttons, parallax, ambient colour, bursts, confetti, count-ups |
 | `assets/js/core.js` | Film data cleaning, search, filters, people index, randomness (no DOM) |

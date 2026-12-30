@@ -1,6 +1,6 @@
 "use strict";
 /*
- * MovieRoulette app shell: loads the film data, owns the hash router, header search and footer.
+ * Frame app shell: loads the film data, owns the hash router, header search and footer.
  * Routes: #/  #/browse  #/film/:key  #/person/:name  #/library/:shelf  #/lists/:id  #/roulette
  */
 (function (root) {
@@ -137,7 +137,8 @@
       const film = ctx.byKey.get(key) || live.get(key);
       if (film) return [MR.filmView.renderFilm(film, { mode: "page" }), `${film.title}${film.year ? ` (${film.year})` : ""}`];
       const id = MR.tmdb.idFromKey(key);
-      if (!id || !tmdb.enabled) return notFound("That film isn't in the catalogue.");
+      if (!id) return notFound("There's no film at this address. The link may be wrong or out of date.", "Film not found");
+      if (!tmdb.enabled) return notFound("That film isn't in the catalogue, and live TMDB lookups are off.", "Film not found");
       return [loadFilmPage(id, r.hash), "Loading…"];
     },
   };
@@ -147,23 +148,30 @@
     const page = h("div.empty-state.page", h("h1", "Loading film…"), h("p.muted", "Getting the details from TMDB."));
     tmdb.details(id).then((data) => {
       const film = C.filmFromTmdb(data);
-      if (!film) throw new Error("not a film");
+      if (!film) throw new MR.tmdb.TmdbError("not a film", 404);
       if (!byKey.has(film.key)) live.set(film.key, film);
       if (location.hash === hash) render({ keepScroll: true });
-    }).catch(() => {
+    }).catch((err) => {
       if (location.hash !== hash) return;
-      const [node, title] = notFound("This film couldn't be loaded from TMDB. Check your connection and try again.");
+      // 404: TMDB has no such film (or it's an adult title we don't show). Anything else is a network problem.
+      const missing = err?.status === 404;
+      const [node, title] = missing
+        ? notFound(`TMDB has no film with the id ${id}. It may have been removed, or the link is wrong.`, "Film not found")
+        : notFound("This film couldn't be loaded from TMDB. Check your connection and try again.", "Couldn't load film", true);
       main.replaceChildren(node);
-      document.title = `${title} · Frame+`;
+      document.title = `${title} · Frame`;
     });
     return page;
   }
 
-  function notFound(message = "There's no page at this address.") {
+  function notFound(message = "There's no page at this address.", heading = "Page not found", retry = false) {
     return [h("div.empty-state.page.empty-cinematic",
       h("span.empty-icon", icon("reel", 44)),
-      h("h1", "Page not found"), h("p.muted", message),
-      h("div.btn-row", h("a.btn.btn-primary.magnetic", { href: "#/" }, "Go back home", icon("arrow", 16)), h("a.btn", { href: "#/browse" }, "Browse films"))), "Not found"];
+      h("h1", heading), h("p.muted", message),
+      h("div.btn-row",
+        retry ? h("button.btn.btn-primary", { type: "button", onclick: () => render({ keepScroll: true }) }, "Try again") : null,
+        h(`a.btn${retry ? "" : ".btn-primary.magnetic"}`, { href: "#/" }, "Go back home", icon("arrow", 16)),
+        h("a.btn", { href: "#/browse" }, "Browse films"))), heading];
   }
 
   const scrollPositions = new Map();
@@ -182,7 +190,7 @@
         h("a.btn", { href: "#/" }, "Go home")), "Error"];
     }
     main.replaceChildren(node);
-    document.title = title ? `${title} · Frame+` : "Frame+ · Cinema, for the curious";
+    document.title = title ? `${title} · Frame` : "Frame · Cinema, for the curious";
     markNav(navFor(route));
     const changedPage = currentHash !== route.hash;
     currentHash = route.hash;
@@ -219,9 +227,9 @@
   const navLinks = new Map();
   let people = null;
 
-  /** The Frame+ wordmark: letters that rise in one by one, and a plus that spins. */
+  /** The Frame wordmark: letters that rise in one by one, and a star mark that spins. */
   function brand(extra = "") {
-    return h(`a.brand${extra}`, { href: "#/", aria: { label: "Frame+ home" } },
+    return h(`a.brand${extra}`, { href: "#/", aria: { label: "Frame home" } },
       h("span.brand-word", { aria: { hidden: "true" } }, [..."FRAME"].map((ch, i) => {
         const letter = h("span.brand-letter", ch);
         letter.style.setProperty("--i", String(i));

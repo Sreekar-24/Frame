@@ -247,7 +247,7 @@ class ExtraCatalogueTests(unittest.TestCase):
         with self.assertRaises(b.AuthError):
             b.genre_names(client)
 
-    def test_top_rated_ids_orders_dedupes_and_skips_failed_pages(self):
+    def test_ranked_ids_orders_dedupes_skips_and_survives_failed_pages(self):
         def get(path, params):
             page = params["page"]
             if page == 3:
@@ -262,15 +262,51 @@ class ExtraCatalogueTests(unittest.TestCase):
         client = mock.Mock()
         client.get.side_effect = get
         with mock.patch("builtins.print"):
-            ids = b.top_rated_ids(client, 4 * b.PAGE_SIZE, workers=2)
-        pages = sorted(call.args[1]["page"] for call in client.get.call_args_list)
-        self.assertEqual(pages, [1, 2, 3, 4])
-        self.assertEqual(ids[:b.PAGE_SIZE], [100 + i for i in range(b.PAGE_SIZE)])
+            ids = b.ranked_ids(client, "/movie/top_rated", {}, 4 * b.PAGE_SIZE, skip={101}, workers=2)
+        self.assertEqual(ids[:3], [100, 102, 103])  # 101 skipped
+        self.assertNotIn(101, ids)
         self.assertNotIn(7, ids)
         self.assertEqual(len(ids), len(set(ids)))
         self.assertFalse(any(300 <= i < 400 for i in ids))
-        self.assertEqual(ids[-1], 400 + b.PAGE_SIZE - 1)
-        self.assertLessEqual(len(ids), 4 * b.PAGE_SIZE)
+        # Skipped, duplicate and failed entries are made up from later pages until the count is reached.
+        self.assertEqual(len(ids), 4 * b.PAGE_SIZE)
+        pages = [call.args[1]["page"] for call in client.get.call_args_list]
+        self.assertEqual(sorted(pages), list(range(1, max(pages) + 1)))
+        self.assertLessEqual(max(pages), 7)
+
+    def test_ranked_ids_stops_at_the_end_of_the_list(self):
+        client = mock.Mock()
+        client.get.side_effect = lambda path, params: {
+            "total_pages": 2, "results": [{"id": params["page"] * 100 + i} for i in range(b.PAGE_SIZE)]}
+        ids = b.ranked_ids(client, "/x", {}, 1000, workers=2)
+        self.assertEqual(len(ids), 2 * b.PAGE_SIZE)
+        self.assertEqual(client.get.call_count, 2)
+        self.assertEqual(b.ranked_ids(client, "/x", {}, 0), [])
+
+    def test_catalogue_ids_tops_up_top_rated_with_most_voted(self):
+        top_rated, voted = b.CATALOGUE_SOURCES[0][0], b.CATALOGUE_SOURCES[1][0]
+
+        def get(path, params):
+            page = params["page"]
+            if path == top_rated:  # a short list: 2 pages, ids 1..40
+                return {"total_pages": 2, "results": [{"id": (page - 1) * b.PAGE_SIZE + i + 1} for i in range(b.PAGE_SIZE)]}
+            # most voted overlaps with top rated (ids 31..) before new ids (1000+)
+            start = 31 if page == 1 else 1000 + page * b.PAGE_SIZE
+            return {"total_pages": 500, "results": [{"id": start + i} for i in range(b.PAGE_SIZE)]}
+
+        client = mock.Mock()
+        client.get.side_effect = get
+        ids = b.catalogue_ids(client, 60, skip={1, 2}, workers=2)
+        self.assertEqual(len(ids), 60)
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(ids[:38], list(range(3, 41)))  # top rated first, Top 500 ids skipped
+        self.assertTrue(all(i >= 41 for i in ids[38:]))
+        self.assertTrue(any(call.args[0] == voted for call in client.get.call_args_list))
+        self.assertEqual(b.CATALOGUE_SOURCES[1][1]["sort_by"], "vote_count.desc")
+
+        client.get.reset_mock()
+        self.assertEqual(len(b.catalogue_ids(client, 30, skip=set(), workers=2)), 30)
+        self.assertFalse(any(call.args[0] == voted for call in client.get.call_args_list))
 
 
 if __name__ == "__main__":

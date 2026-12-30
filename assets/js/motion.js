@@ -1,6 +1,6 @@
 "use strict";
 /*
- * Frame+ motion layer: scroll reveals, poster tilt and sheen, cursor spotlights, magnetic buttons,
+ * Frame motion layer: scroll reveals, poster tilt and sheen, cursor spotlights, magnetic buttons,
  * hero parallax, the ambient colour wash, action bursts, confetti and count-ups.
  * Everything is driven by classes and CSS custom properties set through CSSOM (CSP-safe), and
  * everything turns itself off under prefers-reduced-motion.

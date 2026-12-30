@@ -5,7 +5,8 @@
   const { h, icon, ctx, poster, filmHref, browseHref, personHref, filmCard, chip, optionChip, debounce, starsText, statusBadge, genreIcon, setGenreVars } = MR.ui;
   const views = (MR.views = MR.views || {});
   const PAGE = 60;
-  const VIEW_KEY = "movieroulette-browse-view";
+  const VIEW_KEY = "frame-browse-view";
+  const PREVIOUS_VIEW_KEY = "movieroulette-browse-view"; // before the rename to Frame
 
   const STATUS_OPTIONS = [["all", "All films"], ["unseen", "Not watched"], ["watchlist", "On watchlist"],
     ["watching", "Watching"], ["watched", "Watched"], ["untracked", "Not in my library"]];
@@ -16,7 +17,7 @@
   const libCtx = () => ({ statusOf: (k) => ctx.library.statusOf(k), inList: (id, k) => ctx.library.inList(id, k) });
 
   function readView() {
-    try { return localStorage.getItem(VIEW_KEY) === "list" ? "list" : "grid"; } catch { return "grid"; }
+    try { return (localStorage.getItem(VIEW_KEY) || localStorage.getItem(PREVIOUS_VIEW_KEY)) === "list" ? "list" : "grid"; } catch { return "grid"; }
   }
 
   function listRow(film) {
