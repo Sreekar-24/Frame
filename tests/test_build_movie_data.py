@@ -97,7 +97,8 @@ class TrimDetailsTests(unittest.TestCase):
 
     def test_trim_details_has_every_site_field(self):
         d = b.trim_details(SAMPLE_DETAIL)
-        self.assertEqual(set(b.EMPTY_DETAILS) | {"posterPath", "backdropPath"}, set(d))
+        # title is only used for TMDB catalogue films; build_film drops it for the Letterboxd Top 500.
+        self.assertEqual(set(b.EMPTY_DETAILS) | {"title", "posterPath", "backdropPath"}, set(d))
 
     def test_trim_details_rejects_bad_imdb_id_and_falls_back_to_external_ids(self):
         self.assertEqual(b.trim_details({**SAMPLE_DETAIL, "imdb_id": "javascript:x"})["imdbId"], "")
@@ -213,6 +214,63 @@ class DetailsCacheTests(unittest.TestCase):
         self.assertEqual(film["rank"], 1)
         self.assertEqual(film["poster"], "")
         self.assertIsNone(film["tmdbId"])
+
+
+class ExtraCatalogueTests(unittest.TestCase):
+    def test_split_extra_keeps_index_fields_and_moves_the_rest(self):
+        details = b.trim_details(SAMPLE_DETAIL)
+        entry, rest = b.split_extra(details, 3)
+        self.assertEqual(entry["source"], "tmdb")
+        self.assertEqual(entry["chunk"], 3)
+        self.assertEqual(set(entry), {"source", "chunk", "poster", *b.INDEX_FIELDS})
+        self.assertEqual(entry["poster"], details["posterPath"])
+        self.assertEqual(rest["backdrop"], details["backdropPath"])
+        self.assertFalse(set(rest) & set(b.INDEX_FIELDS))
+        self.assertNotIn("posterPath", rest)
+        self.assertNotIn("backdropPath", rest)
+
+    def test_config_js_only_embeds_a_valid_token(self):
+        token = "eyJhbGciOiJIUzI1NiJ9.abc-DEF_123"
+        self.assertEqual(b.config_js(token), f'window.MR_CONFIG = {{"tmdbToken": "{token}"}};\n')
+        for bad in (None, "", "short", 'x" ; alert(1) //aaaaaaaaaaaaaaaa'):
+            self.assertEqual(b.config_js(bad), "window.MR_CONFIG = {};\n")
+
+    def test_genre_names_validates_and_survives_errors(self):
+        client = mock.Mock()
+        client.get.return_value = {"genres": [{"id": 28, "name": " Action "}, {"id": "x", "name": "Bad"},
+                                              {"id": 12, "name": ""}, "junk"]}
+        self.assertEqual(b.genre_names(client), {"28": "Action"})
+        client.get.side_effect = OSError("down")
+        with mock.patch("builtins.print"):
+            self.assertEqual(b.genre_names(client), {})
+        client.get.side_effect = b.AuthError("401")
+        with self.assertRaises(b.AuthError):
+            b.genre_names(client)
+
+    def test_top_rated_ids_orders_dedupes_and_skips_failed_pages(self):
+        def get(path, params):
+            page = params["page"]
+            if page == 3:
+                raise OSError("timeout")
+            results = [{"id": page * 100 + i} for i in range(b.PAGE_SIZE)]
+            if page == 2:
+                results[0] = {"id": 100}  # duplicate of page 1
+                results[1] = {"id": 7, "adult": True}
+                results[2] = {"id": True}
+            return {"total_pages": 900, "results": results}
+
+        client = mock.Mock()
+        client.get.side_effect = get
+        with mock.patch("builtins.print"):
+            ids = b.top_rated_ids(client, 4 * b.PAGE_SIZE, workers=2)
+        pages = sorted(call.args[1]["page"] for call in client.get.call_args_list)
+        self.assertEqual(pages, [1, 2, 3, 4])
+        self.assertEqual(ids[:b.PAGE_SIZE], [100 + i for i in range(b.PAGE_SIZE)])
+        self.assertNotIn(7, ids)
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertFalse(any(300 <= i < 400 for i in ids))
+        self.assertEqual(ids[-1], 400 + b.PAGE_SIZE - 1)
+        self.assertLessEqual(len(ids), 4 * b.PAGE_SIZE)
 
 
 if __name__ == "__main__":

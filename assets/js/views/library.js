@@ -13,7 +13,7 @@
     added: ["Recently added", (lib) => (a, b) => (lib.entry(b.key)?.addedAt || 0) - (lib.entry(a.key)?.addedAt || 0)],
     watched: ["Recently watched", (lib) => (a, b) => (lib.entry(b.key)?.watchedAt || 0) - (lib.entry(a.key)?.watchedAt || 0)],
     rating: ["Your rating", (lib) => (a, b) => (lib.entry(b.key)?.rating || 0) - (lib.entry(a.key)?.rating || 0)],
-    rank: ["Letterboxd rank", () => (a, b) => a.rank - b.rank],
+    rank: ["Letterboxd rank", () => (a, b) => a.order - b.order],
     runtime: ["Shortest first", () => (a, b) => (a.runtime || 9999) - (b.runtime || 9999)],
   };
 
@@ -168,11 +168,13 @@
     const minutes = watched.reduce((s, f) => s + (f.runtime || 0), 0);
     const ratings = Object.values(lib.state.films).filter((e) => e.rating).map((e) => e.rating / 2);
     const avg = ratings.length ? (ratings.reduce((a, b) => a + b, 0) / ratings.length).toFixed(1) : "–";
-    const pct = ctx.films.length ? Math.round((watched.length / ctx.films.length) * 100) : 0;
+    // Progress is measured against the ranked Letterboxd films only, not the extra TMDB catalogue.
+    const ranked = ctx.films.filter((f) => f.rank).length;
+    const pct = ranked ? Math.round((watched.filter((f) => f.rank).length / ranked) * 100) : 0;
     const stat = (value, label) => h("div.stat", h("span.stat-value", String(value)), h("span.stat-label", label));
     return h("section.stats", { aria: { label: "Your stats" } },
       stat(c.watchlist, "on watchlist"), stat(c.watching, "watching"), stat(c.watched, "watched"),
-      stat(`${pct}%`, "of the Top 500"), stat(Math.round(minutes / 60), "hours watched"), stat(avg, "average rating"),
+      stat(`${pct}%`, "of the Letterboxd Top 500"), stat(Math.round(minutes / 60), "hours watched"), stat(avg, "average rating"),
       stat(c.liked, "liked"), stat(c.lists, c.lists === 1 ? "list" : "lists"),
       h("div.progress", { role: "progressbar", aria: { valuenow: String(pct), valuemin: "0", valuemax: "100", label: "Top 500 progress" } },
         h("span.progress-bar", { style: `width:${pct}%` })));

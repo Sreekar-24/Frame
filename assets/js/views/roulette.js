@@ -13,7 +13,7 @@
   const ACCENTS = ["#f5c518", "#ff8000", "#00e054", "#40bcf4"];
 
   const SOURCES = [
-    ["all", "All 500 films"], ["watchlist", "My watchlist"], ["watching", "Currently watching"], ["watched", "Films I've watched (rewatch)"],
+    ["all", "All films"], ["watchlist", "My watchlist"], ["watching", "Currently watching"], ["watched", "Films I've watched (rewatch)"],
     ["list", "One of my lists"], ["genre", "A genre"], ["person", "A director or actor"],
   ];
   // Sources whose films are not filtered by "skip watched" (it would empty them or contradict them).

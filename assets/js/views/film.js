@@ -149,7 +149,7 @@
 
   function scoreBlock(film) {
     return h("div.scores",
-      h("div.score", h("span.score-value", `#${film.rank}`), h("span.score-label", "Letterboxd Top 500")),
+      film.rank ? h("div.score", h("span.score-value", `#${film.rank}`), h("span.score-label", "Letterboxd Top 500")) : null,
       film.rating ? h("div.score", h("span.score-value", icon("star", 18), film.rating.toFixed(1)),
         h("span.score-label", `TMDB · ${film.votes.toLocaleString()} votes`)) : null);
   }
@@ -178,7 +178,7 @@
     const main = h("div.film-main",
       film.tagline ? h("p.tagline", film.tagline) : null,
       film.overview ? h("p.overview", film.overview)
-        : h("p.overview.muted", film.tmdbId ? "No synopsis available." : "Details from TMDB aren't available for this film yet. The Letterboxd link below still works."),
+        : h("p.overview.muted", film.partial ? "Loading details…" : film.tmdbId ? "No synopsis available." : "Details from TMDB aren't available for this film yet. The Letterboxd link below still works."),
       externalLinks(film),
       h("section.detail-section", h("h2.section-title", "Details"), factsList(film)),
       castGrid(film),
@@ -193,7 +193,18 @@
       return others.length ? row(`More from ${name}`, others, { href: personHref(name) }) : null;
     });
 
-    return h(`article.film-view.film-view-${mode}`, { dataset: { key: film.key } }, hero, body, more, directorRows);
+    const view = h(`article.film-view.film-view-${mode}${film.partial ? ".loading-details" : ""}`, { dataset: { key: film.key } }, hero, body, more, directorRows);
+    // Films from the TMDB catalogue or live search load their cast, synopsis etc. on first open.
+    if (film.partial) {
+      ctx.ensureDetails(film).then(() => {
+        if (view.isConnected && !film.partial) view.replaceWith(renderFilm(film, { mode, actions }));
+      }, () => {
+        if (!view.isConnected) return;
+        view.classList.remove("loading-details");
+        view.querySelector(".overview.muted")?.replaceChildren("The full details couldn't be loaded. Check your connection and reload the page.");
+      });
+    }
+    return view;
   }
 
   MR.filmView = { renderFilm, activityPanel, personLinks };

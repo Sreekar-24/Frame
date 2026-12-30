@@ -10,6 +10,8 @@ secrets/
 _site/
 .tmdb-cache/
 movie-data.js
+config.js
+data/
 posters/
 
 # Tooling

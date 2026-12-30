@@ -5,14 +5,21 @@ Reads letterboxd-top-500.csv and, when TMDB_READ_ACCESS_TOKEN is set, adds TMDB 
 (credits, keywords, ratings, links) and downloads posters and backdrops. Without a token it
 builds a list-only site, so the page still works.
 
+With --extra N it also adds TMDB's N top-rated films as a second catalogue. Their filterable fields
+go into movie-data.js; everything else (cast, synopsis, keywords...) goes into data/details-<n>.json
+chunks that the page loads when one of those films is opened. Their images come from the TMDB CDN.
+
 Security:
 - The token is read only from the TMDB_READ_ACCESS_TOKEN environment variable.
-- It goes only in the Authorization header of TMDB API calls. It is never printed,
-  never written to any output or cache file, and never sent to the image CDN.
+- It goes only in the Authorization header of TMDB API calls. It is never printed, never
+  written to a cache file, and never sent to the image CDN.
+- Only with --embed-token is it written into config.js, so the page can search TMDB live.
+  That makes the token public: anyone who opens the site can read it.
 - Image paths, IMDb ids and YouTube keys from TMDB are validated against allowlist patterns.
 
 Usage:
     python scripts/build_movie_data.py [--out _site] [--cache .tmdb-cache] [--min-posters 400]
+                                       [--extra 10000] [--embed-token]
 """
 from __future__ import annotations
 
@@ -49,7 +56,14 @@ RETRY_STATUS = {429, 500, 502, 503, 504}
 MAX_ATTEMPTS = 6
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 WORKERS = 8
-SCHEMA = 3  # bump when the cached details format changes, so old entries are refetched
+SCHEMA = 4  # bump when the cached details format changes, so old entries are refetched
+TOKEN_RE = re.compile(r"^[A-Za-z0-9._-]{20,1000}$")
+MAX_EXTRA = 10000  # TMDB serves at most 500 pages of 20 results
+PAGE_SIZE = 20
+CHUNK_SIZE = 500  # extra films per data/details-<n>.json file
+# Fields of an extra film kept in movie-data.js (used by search, filters and cards). The rest go into chunks.
+INDEX_FIELDS = ("tmdbId", "title", "originalTitle", "releaseDate", "runtime", "genres", "countries",
+                "originalLanguage", "directors", "rating", "votes")
 CAST_LIMIT = 15
 CREW_LIMIT = 4
 KEYWORD_LIMIT = 25
@@ -222,6 +236,7 @@ def trim_details(detail: dict) -> dict:
     keywords = ((detail.get("keywords") or {}).get("keywords") or [])[:KEYWORD_LIMIT]
     return {
         "tmdbId": movie_id,
+        "title": (detail.get("title") or detail.get("original_title") or "").strip(),
         "tmdbUrl": f"https://www.themoviedb.org/movie/{movie_id}",
         "imdbId": imdb_id if IMDB_RE.match(imdb_id) else "",
         "originalTitle": detail.get("original_title") or "",
@@ -264,12 +279,80 @@ def fetch_details(client: TmdbClient, title: str, year: str, override: int | Non
         if not match:
             return None
         movie_id = int(match["id"])
+    return fetch_movie(client, movie_id)
+
+
+def fetch_movie(client: TmdbClient, movie_id: int) -> dict:
+    """Return trimmed TMDB details for one TMDB id."""
     detail = client.get(f"/movie/{movie_id}", {
         "language": "en-US",
         "append_to_response": "credits,keywords,release_dates,videos,external_ids",
     })
     detail.setdefault("id", movie_id)
     return trim_details(detail)
+
+
+def top_rated_ids(client: TmdbClient, count: int, workers: int = 8) -> list[int]:
+    """The ids of TMDB's `count` top-rated films, in TMDB's order, without duplicates or adult titles.
+
+    A page that fails after retries is skipped (its films are simply missing); a 401 stops the build.
+    """
+    wanted_pages = max(1, -(-min(count, MAX_EXTRA) // PAGE_SIZE))
+    params = {"language": "en-US"}
+    first = client.get("/movie/top_rated", {**params, "page": 1})
+    total = min(int(first.get("total_pages") or 1), 500, wanted_pages)
+    pages = {1: first.get("results") or []}
+
+    def page(number: int) -> tuple[int, list]:
+        try:
+            return number, client.get("/movie/top_rated", {**params, "page": number}).get("results") or []
+        except AuthError:
+            raise
+        except Exception as exc:  # one missing page must not stop the build
+            print(f"WARN: top-rated page {number} failed ({type(exc).__name__}: {exc})")
+            return number, []
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for number, results in pool.map(page, range(2, total + 1)):
+            pages[number] = results
+    ids: list[int] = []
+    seen: set[int] = set()
+    for number in sorted(pages):
+        for item in pages[number]:
+            movie_id = item.get("id") if isinstance(item, dict) else None
+            if isinstance(movie_id, int) and not isinstance(movie_id, bool) and movie_id > 0 \
+                    and movie_id not in seen and not item.get("adult"):
+                seen.add(movie_id)
+                ids.append(movie_id)
+    return ids[:count]
+
+
+def split_extra(details: dict, chunk: int) -> tuple[dict, dict]:
+    """Split the trimmed details of a catalogue film into its movie-data.js entry and its chunk entry."""
+    entry = {"source": "tmdb", "chunk": chunk, **{field: details.get(field) for field in INDEX_FIELDS},
+             "poster": details.get("posterPath", "")}
+    rest = {k: v for k, v in details.items() if k not in INDEX_FIELDS and k not in ("posterPath", "backdropPath")}
+    rest["backdrop"] = details.get("backdropPath", "")
+    return entry, rest
+
+
+def genre_names(client: TmdbClient) -> dict[str, str]:
+    """TMDB genre id -> name, so the page can show genres for live search results. Empty on failure."""
+    try:
+        data = client.get("/genre/movie/list", {"language": "en-US"})
+    except AuthError:
+        raise
+    except Exception as exc:
+        print(f"WARN: genre list failed ({type(exc).__name__}: {exc})")
+        return {}
+    return {str(g["id"]): g["name"].strip() for g in data.get("genres") or []
+            if isinstance(g, dict) and isinstance(g.get("id"), int) and isinstance(g.get("name"), str) and g["name"].strip()}
+
+
+def config_js(token: str | None) -> str:
+    """The page's config.js. The token is only included when it looks like a TMDB token."""
+    config = {"tmdbToken": token} if token and TOKEN_RE.match(token) else {}
+    return f"window.MR_CONFIG = {json.dumps(config)};\n"
 
 
 def image_name(kind: str, image_path: str) -> str:
@@ -301,12 +384,31 @@ class Builder:
         return entry
 
     def _details(self, key: str, title: str, year: str, override: int | None) -> dict | None:
+        return self._cached_fetch(key, lambda: fetch_details(self.client, title, year, override))
+
+    def _cached_fetch(self, key: str, fetch) -> dict | None:
+        """Cached details for `key`, calling fetch() (which may return None for "no match") when stale or missing."""
         entry = self._cached_details(key)
         if entry is None:
-            details = fetch_details(self.client, title, year, override)
+            details = fetch()
             entry = {"schema": SCHEMA, "fetchedAt": time.time(), "details": details}
             (self.details_dir / f"{key}.json").write_text(json.dumps(entry, ensure_ascii=False), encoding="utf-8")
         return dict(entry["details"]) if entry["details"] else None
+
+    def extra_film(self, movie_id: int) -> tuple[dict | None, list[str]]:
+        """Trimmed details for one catalogue film (TMDB top rated), or None with a problem message."""
+        if self.stop.is_set():
+            raise AuthError("stopped after an earlier authentication failure")
+        try:
+            details = self._cached_fetch(f"movie-{movie_id}", lambda: fetch_movie(self.client, movie_id))
+        except AuthError:
+            self.stop.set()
+            raise
+        except Exception as exc:  # one failed film must not stop the build
+            return None, [f"TMDB film {movie_id}: lookup failed ({type(exc).__name__}: {exc})"]
+        if not details or not details.get("title"):
+            return None, [f"TMDB film {movie_id}: no title"]
+        return details, []
 
     def _image(self, kind: str, image_path: str) -> str:
         """Return the site-relative image path, downloading into the cache if needed."""
@@ -343,6 +445,7 @@ class Builder:
             return film, ["no confident TMDB match (add it to tmdb-overrides.json)"]
 
         images = {"poster": details.pop("posterPath", ""), "backdrop": details.pop("backdropPath", "")}
+        details.pop("title", None)  # the CSV title is what Letterboxd shows
         film.update(details)
         problems = [] if images["poster"] else ["TMDB has no poster"]
         for field, kind in (("poster", "posters"), ("backdrop", "backdrops")):
@@ -405,7 +508,43 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-age-days", type=int, default=30, help="refresh cached TMDB details older than this")
     parser.add_argument("--min-posters", type=int, default=400,
                         help="fail when a TMDB build ends with fewer posters than this (default: 400)")
-    return parser.parse_args()
+    parser.add_argument("--extra", type=int, default=0,
+                        help=f"also add TMDB's N top-rated films (0 to {MAX_EXTRA}; default: 0)")
+    parser.add_argument("--embed-token", action="store_true",
+                        help="write the token into config.js so the page can search TMDB live (makes it public)")
+    args = parser.parse_args()
+    if not 0 <= args.extra <= MAX_EXTRA:
+        parser.error(f"--extra must be between 0 and {MAX_EXTRA}")
+    return args
+
+
+def build_extra(builder: Builder, client: TmdbClient, count: int, known_ids: set[int],
+                out_dir: Path) -> tuple[list[dict], list[str]]:
+    """Fetch the extra catalogue, write data/details-<n>.json chunks and return the movie-data.js entries."""
+    ids = [i for i in top_rated_ids(client, count + len(known_ids)) if i not in known_ids][:count]
+    print(f"Fetching details for {len(ids)} TMDB top-rated films", flush=True)
+    found: list[dict] = []
+    problems: list[str] = []
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        for done, (details, film_problems) in enumerate(pool.map(builder.extra_film, ids), 1):
+            problems.extend(film_problems)
+            if details:
+                found.append(details)
+            if done % 1000 == 0:
+                print(f"Processed {done}/{len(ids)} TMDB films", flush=True)
+    data_dir = out_dir / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    entries: list[dict] = []
+    for start in range(0, len(found), CHUNK_SIZE):
+        chunk = start // CHUNK_SIZE
+        details_by_id = {}
+        for details in found[start:start + CHUNK_SIZE]:
+            entry, rest = split_extra(details, chunk)
+            entries.append(entry)
+            details_by_id[str(details["tmdbId"])] = rest
+        text = json.dumps({"chunk": chunk, "films": details_by_id}, ensure_ascii=False, separators=(",", ":"))
+        (data_dir / f"details-{chunk}.json").write_text(text, encoding="utf-8")
+    return entries, problems
 
 
 def main() -> int:
@@ -446,11 +585,25 @@ def main() -> int:
         return 1
 
     films.sort(key=lambda f: f["rank"])
+    extra: list[dict] = []
+    genres: dict[str, str] = {}
+    if client:
+        try:
+            genres = genre_names(client)
+            if args.extra:
+                known = {f["tmdbId"] for f in films if f["tmdbId"]}
+                extra, extra_problems = build_extra(builder, client, args.extra, known, out_dir)
+                problems.extend(extra_problems)
+        except AuthError as exc:
+            print(f"::error::{exc}")
+            return 1
+    (out_dir / "config.js").write_text(config_js(token if args.embed_token else None), encoding="utf-8")
     payload = {
-        "source": "Letterboxd Top 500 CSV" + (" + TMDB metadata" if client else ""),
+        "source": "Letterboxd Top 500 CSV" + (" + TMDB metadata" if client else "") + (" + TMDB top rated" if extra else ""),
         "tmdb": client is not None,
         "generatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "films": films,
+        "tmdbGenres": genres,
+        "films": films + extra,
     }
     data_js = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     (out_dir / "movie-data.js").write_text(f"window.MOVIE_DATA = {data_js};\n", encoding="utf-8")
@@ -461,10 +614,14 @@ def main() -> int:
     backdrops = sum(1 for f in films if f["backdrop"])
     matched = sum(1 for f in films if f["tmdbId"])
     print(f"Wrote {out_dir.name}/movie-data.js: {len(films)} films, {matched} TMDB matches, "
-          f"{posters} local posters, {backdrops} backdrops.")
+          f"{posters} local posters, {backdrops} backdrops, {len(extra)} extra TMDB films"
+          f"{', live search on' if args.embed_token and token else ''}.")
 
     if client and posters < args.min_posters:
         print(f"::error::Only {posters} posters were downloaded (minimum {args.min_posters}). Not publishing a partial build.")
+        return 1
+    if client and args.extra and len(extra) < args.extra * 0.8:
+        print(f"::error::Only {len(extra)} of {args.extra} extra TMDB films were fetched. Not publishing a partial build.")
         return 1
     return 0
 

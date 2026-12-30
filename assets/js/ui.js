@@ -137,7 +137,7 @@
     const key = film.key;
     const card = h("article.film-card", { dataset: { key } });
     const link = h("a.film-card-link", { href: filmHref(film), aria: { label: `${film.title} (${film.year || "year unknown"})` } },
-      poster(film), showRank ? h("span.rank-chip", `#${film.rank}`) : null);
+      poster(film), showRank && film.rank ? h("span.rank-chip", `#${film.rank}`) : null);
     const quick = h("div.quick-actions");
     const watchBtn = h("button.quick", { type: "button" });
     const seenBtn = h("button.quick", { type: "button" });

@@ -68,6 +68,70 @@ test("loadFilms sorts by rank and removes duplicate keys", () => {
   assert.deepEqual(C.loadFilms(undefined), []);
 });
 
+const tmdbRaw = (over = {}) => ({ source: "tmdb", tmdbId: 603, title: "The Matrix", releaseDate: "1999-03-30", ...over });
+
+test("safeImage turns TMDB image paths into CDN URLs and rejects anything else", () => {
+  assert.equal(C.safeImage("/abc_DEF-1.jpg", "posters"), "https://image.tmdb.org/t/p/w342/abc_DEF-1.jpg");
+  assert.equal(C.safeImage("/abc.jpg", "backdrops"), "https://image.tmdb.org/t/p/w1280/abc.jpg");
+  for (const bad of ["/../x.jpg", "//evil.example/x.jpg", "/x.svg", "/a/b.jpg", "/x.jpg?y=1"]) assert.equal(C.safeImage(bad, "posters"), "", bad);
+  assert.equal(C.safeImage("/x.jpg", "other"), "", "unknown folder");
+});
+
+test("sanitizeFilm builds TMDB-source films without a rank", () => {
+  const film = C.sanitizeFilm(tmdbRaw({ rank: 7 }));
+  assert.equal(film.key, "tmdb-603");
+  assert.equal(film.source, "tmdb");
+  assert.equal(film.rank, 0, "only Letterboxd films carry a rank");
+  assert.equal(film.order, C.UNRANKED_ORDER);
+  assert.equal(film.year, 1999, "year falls back to the release date");
+  assert.equal(film.url, "https://letterboxd.com/tmdb/603/");
+  assert.equal(film.tmdbUrl, "https://www.themoviedb.org/movie/603");
+  assert.equal(film.partial, false);
+  assert.equal(C.sanitizeFilm(tmdbRaw({ tmdbId: 0 })), null, "a TMDB film needs an id");
+  assert.equal(C.sanitizeFilm(tmdbRaw({ chunk: 3 })).partial, true);
+  assert.equal(C.sanitizeFilm(tmdbRaw({ chunk: 3 })).chunk, 3);
+  assert.equal(C.sanitizeFilm(tmdbRaw({ chunk: -2 })).chunk, -1);
+  assert.equal(C.sanitizeFilm(tmdbRaw({ stub: true })).partial, true);
+  assert.equal(C.sanitizeFilm(raw({ chunk: 3 })).partial, false, "Letterboxd films are never partial");
+});
+
+test("loadFilms puts ranked films first and drops TMDB duplicates by tmdbId", () => {
+  const films = C.loadFilms({ films: [
+    tmdbRaw({ tmdbId: 10, title: "Extra A" }),
+    raw({ rank: 2, tmdbId: 603, title: "The Matrix", url: "https://letterboxd.com/film/the-matrix/" }),
+    tmdbRaw(), // same tmdbId as the ranked film
+    tmdbRaw({ tmdbId: 11, title: "Extra B" }),
+    tmdbRaw({ tmdbId: 10, title: "Extra A again" }),
+    raw(),
+  ] });
+  assert.deepEqual(films.map((f) => f.key), ["harakiri", "the-matrix", "tmdb-10", "tmdb-11"]);
+  assert.equal(films[2].title, "Extra A", "the first copy wins");
+  assert.deepEqual(C.query(films, { sort: "rank" }).map((f) => f.key), ["harakiri", "the-matrix", "tmdb-10", "tmdb-11"]);
+});
+
+test("rankMax excludes films without a Letterboxd rank", () => {
+  const films = C.loadFilms({ films: [raw(), tmdbRaw()] });
+  assert.deepEqual(C.query(films, { rankMax: 25 }).map((f) => f.key), ["harakiri"]);
+  assert.equal(C.query(films, {}).length, 2);
+});
+
+test("mergeDetails fills a partial film in place and keeps its identity", () => {
+  const [film] = C.loadFilms({ films: [tmdbRaw({ chunk: 0 })] });
+  const order = film.order;
+  assert.equal(film.partial, true);
+  assert.equal(C.mergeDetails(film, { runtime: 136, directors: ["Lana Wachowski"], tmdbId: 999, source: "letterboxd", rank: 1 }), true);
+  assert.equal(film.runtime, 136);
+  assert.deepEqual(film.directors, ["Lana Wachowski"]);
+  assert.equal(film.key, "tmdb-603", "source, rank and tmdbId can't be overridden");
+  assert.equal(film.rank, 0);
+  assert.equal(film.order, order, "catalogue order is kept");
+  assert.equal(film.partial, false);
+  assert.ok(film.searchFold.includes("wachowski"), "search folds are rebuilt");
+  assert.equal(C.rawOf(film).runtime, 136);
+  assert.equal(C.mergeDetails(film, null), false);
+  assert.equal(C.mergeDetails({ key: "x" }, { runtime: 1 }), false, "unknown films are ignored");
+});
+
 test("fold strips accents and punctuation and normalises & and colour", () => {
   assert.equal(C.fold("  Amélie & the Colour-Red! "), "amelie and the color red");
 });
@@ -176,4 +240,93 @@ test("formatRuntime", () => {
   assert.equal(C.formatRuntime(45), "45m");
   assert.equal(C.formatRuntime(120), "2h");
   assert.equal(C.formatRuntime(133), "2h 13m");
+});
+
+const tmdbResponse = (over = {}) => ({
+  id: 603, title: "The Matrix", original_title: "The Matrix", release_date: "1999-03-30", runtime: 136,
+  overview: "A hacker learns the truth.", tagline: "Welcome to the Real World.", vote_average: 8.217, vote_count: 26000,
+  genres: [{ name: "Action" }, { name: "Science Fiction" }], production_countries: [{ name: "United States of America" }],
+  original_language: "en", spoken_languages: [{ iso_639_1: "en", english_name: "English" }],
+  poster_path: "/p.jpg", backdrop_path: "/b.jpg", imdb_id: "tt0133093", belongs_to_collection: { name: "The Matrix Collection" },
+  credits: {
+    crew: [{ job: "Director", name: "Lana Wachowski" }, { job: "Director", name: "Lilly Wachowski" }, { job: "Screenplay", name: "Lana Wachowski" },
+      { job: "Original Music Composer", name: "Don Davis" }, { job: "Director of Photography", name: "Bill Pope" }, { job: "Editor", name: "Zach Staenberg" }],
+    cast: [{ name: "Keanu Reeves", character: "Neo" }],
+  },
+  keywords: { keywords: [{ name: "simulated reality" }] },
+  release_dates: { results: [{ iso_3166_1: "US", release_dates: [{ certification: "" }, { certification: "R" }] }] },
+  videos: { results: [
+    { site: "Vimeo", type: "Trailer", key: "abcdefghijk", official: true },
+    { site: "YouTube", type: "Trailer", key: "bad key!", official: true },
+    { site: "YouTube", type: "Trailer", key: "unofficial1", official: false, iso_639_1: "en" },
+    { site: "YouTube", type: "Trailer", key: "official123", official: true, iso_639_1: "en" },
+  ] },
+  ...over,
+});
+
+test("filmFromTmdb converts a full TMDB movie response", () => {
+  const film = C.filmFromTmdb(tmdbResponse());
+  assert.equal(film.key, "tmdb-603");
+  assert.equal(film.year, 1999);
+  assert.equal(film.rating, 8.2);
+  assert.equal(film.votes, 26000);
+  assert.deepEqual(film.directors, ["Lana Wachowski", "Lilly Wachowski"]);
+  assert.deepEqual(film.writers, ["Lana Wachowski"]);
+  assert.deepEqual(film.composers, ["Don Davis"]);
+  assert.deepEqual(film.cinematographers, ["Bill Pope"]);
+  assert.deepEqual(film.editors, ["Zach Staenberg"]);
+  assert.equal(film.originalLanguage, "English");
+  assert.equal(film.originalTitle, "", "same as the title");
+  assert.equal(film.certification, "R");
+  assert.equal(film.trailer, "https://www.youtube.com/watch?v=official123", "official YouTube trailer with a valid key wins");
+  assert.equal(film.imdbUrl, "https://www.imdb.com/title/tt0133093/");
+  assert.equal(film.poster, "https://image.tmdb.org/t/p/w342/p.jpg");
+  assert.equal(film.backdrop, "https://image.tmdb.org/t/p/w1280/b.jpg");
+  assert.equal(film.collection, "The Matrix Collection");
+  assert.deepEqual(film.keywords, ["simulated reality"]);
+  assert.deepEqual(film.cast, [{ name: "Keanu Reeves", character: "Neo" }]);
+  assert.equal(film.partial, false);
+});
+
+test("filmFromTmdb rejects adult titles and missing ids, and drops bad values", () => {
+  assert.equal(C.filmFromTmdb(tmdbResponse({ adult: true })), null);
+  assert.equal(C.filmFromTmdb(tmdbResponse({ id: "x" })), null);
+  assert.equal(C.filmFromTmdb(null), null);
+  const film = C.filmFromTmdb(tmdbResponse({
+    poster_path: "https://evil.example/x.jpg", backdrop_path: null, vote_average: undefined, vote_count: -3,
+    videos: { results: [{ site: "YouTube", type: "Trailer", key: "x\"><script>" }] }, credits: null,
+    original_language: "xx-evil", spoken_languages: "nope", release_dates: { results: [{ iso_3166_1: "US", release_dates: [{ certification: "<b>" }] }] },
+  }));
+  assert.equal(film.poster, "");
+  assert.equal(film.backdrop, "");
+  assert.equal(film.rating, 0, "a missing vote average must not become NaN");
+  assert.equal(film.votes, 0);
+  assert.equal(film.trailer, "");
+  assert.equal(film.certification, "");
+  assert.deepEqual(film.directors, []);
+  assert.deepEqual(film.cast, []);
+  assert.equal(film.originalLanguage, "");
+});
+
+test("filmFromSearchResult makes a stub film that mergeDetails can complete", () => {
+  const stub = C.filmFromSearchResult({ id: 603, title: "The Matrix", release_date: "1999-03-30", original_language: "ja", vote_average: 8.2, poster_path: "/p.jpg" });
+  assert.equal(stub.key, "tmdb-603");
+  assert.equal(stub.year, 1999);
+  assert.equal(stub.partial, true);
+  assert.equal(stub.originalLanguage, "Japanese");
+  assert.equal(C.filmFromSearchResult({ id: 1, title: "X", adult: true }), null);
+  assert.equal(C.filmFromSearchResult({ title: "No id" }), null);
+  assert.equal(C.mergeDetails(stub, C.rawOf(C.filmFromTmdb(tmdbResponse()))), true);
+  assert.equal(stub.partial, false);
+  assert.equal(stub.runtime, 136);
+  assert.deepEqual(stub.directors, ["Lana Wachowski", "Lilly Wachowski"]);
+});
+
+test("filmFromSearchResult maps genre ids to names and drops unknown ids", () => {
+  const names = { 28: "Action", 878: "Science Fiction" };
+  const stub = C.filmFromSearchResult({ id: 603, title: "The Matrix", genre_ids: [28, 878, 99999, "toString"] }, names);
+  assert.deepEqual(stub.genres, ["Action", "Science Fiction"]);
+  assert.deepEqual(C.filmFromSearchResult({ id: 603, title: "The Matrix", genre_ids: [28] }).genres, []);
+  assert.equal(stub.rank, 0);
+  assert.equal(stub.order, C.UNRANKED_ORDER);
 });

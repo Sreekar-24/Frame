@@ -291,6 +291,11 @@ textarea.input { resize: vertical; min-height: 80px; line-height: 1.45; }
 .facet-options { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .results { min-width: 0; }
 .load-more { display: flex; justify-content: center; margin-top: 28px; }
+.live-results { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--line); }
+.live-status { margin: 12px 0 0; }
+.loading-details .overview.muted { animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .loading-details .overview.muted { animation: none; } }
 .film-list { display: flex; flex-direction: column; }
 .film-row { display: flex; align-items: center; gap: 14px; padding: 10px 6px; border-bottom: 1px solid var(--line); }
 .film-row:hover { background: var(--bg-2); }

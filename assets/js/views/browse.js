@@ -11,7 +11,7 @@
     ["watching", "Watching"], ["watched", "Watched"], ["untracked", "Not in my library"]];
   const RUNTIME_PRESETS = [["Any length", 0, 0], ["Under 90 min", 0, 89], ["90–120 min", 90, 120], ["2–3 hours", 121, 180], ["Over 3 hours", 181, 0]];
   const RATING_PRESETS = [["Any", 0], ["7+", 7], ["7.5+", 7.5], ["8+", 8], ["8.5+", 8.5]];
-  const RANK_PRESETS = [["Top 500", 0], ["Top 250", 250], ["Top 100", 100], ["Top 50", 50], ["Top 25", 25]];
+  const RANK_PRESETS = [["Any", 0], ["Top 500", 500], ["Top 250", 250], ["Top 100", 100], ["Top 50", 50], ["Top 25", 25]];
 
   const libCtx = () => ({ statusOf: (k) => ctx.library.statusOf(k), inList: (id, k) => ctx.library.inList(id, k) });
 
@@ -31,7 +31,7 @@
           film.runtime ? h("span", C.formatRuntime(film.runtime)) : null,
           film.genres.slice(0, 3).length ? h("span", film.genres.slice(0, 3).join(", ")) : null)),
       h("div.film-row-side",
-        h("span.rank-chip.static", `#${film.rank}`),
+        film.rank ? h("span.rank-chip.static", `#${film.rank}`) : null,
         film.rating ? h("span.tmdb", icon("star", 13), film.rating.toFixed(1)) : null,
         entry?.rating ? h("span.my-stars", { title: "Your rating" }, starsText(entry.rating)) : null,
         statusBadge(film.key)));
@@ -158,21 +158,67 @@
         .filter(([k]) => k !== "relevance" || f.q)
         .map(([k, label]) => h("option", { value: k, selected: k === effective }, label)));
       title.textContent = f.person || (f.list && lib.list(f.list)?.name) || (f.q ? `Results for “${f.q}”` : "Browse films");
-      count.textContent = `${list.length} of ${ctx.films.length} films`;
+      count.textContent = `${list.length.toLocaleString()} of ${ctx.films.length.toLocaleString()} films`;
       chipsBar.replaceChildren(...activeChips(f, update));
       viewBtns.forEach((b, i) => b.setAttribute("aria-pressed", String(view === ["grid", "list"][i])));
       toggleLabel.textContent = active ? `Filters (${active})` : "Filters";
+      const liveBlock = liveSection(list);
       if (!list.length) {
-        results.replaceChildren(h("div.empty-state", h("h2", "No films match"),
-          h("p.muted", "Try removing a filter or searching for something else."),
-          h("a.btn", { href: "#/browse" }, "Reset everything")));
+        results.replaceChildren(...[h("div.empty-state", h("h2", liveBlock ? "No films in the catalogue match" : "No films match"),
+          h("p.muted", liveBlock ? "Matches from TMDB are below." : "Try removing a filter or searching for something else."),
+          h("a.btn", { href: "#/browse" }, "Reset everything")), liveBlock].filter(Boolean));
         return;
       }
       const items = list.slice(0, shown);
       results.replaceChildren(...[
         view === "grid" ? h("div.film-grid", items.map((film) => filmCard(film))) : h("div.film-list", items.map(listRow)),
         list.length > shown ? h("div.load-more", h("button.btn", { type: "button", onclick: () => { shown += PAGE; renderResults(); } },
-          `Show more (${list.length - shown} left)`)) : null].filter(Boolean));
+          `Show more (${(list.length - shown).toLocaleString()} left)`)) : null,
+        liveBlock].filter(Boolean));
+    }
+
+    // ---------- Live TMDB search: films outside the catalogue matching the text search ----------
+    // Only for a plain text search (other filters can't be applied to TMDB results). Pages are kept
+    // per query so re-rendering (a library change, grid/list toggle) doesn't search again.
+    let liveState = null;
+
+    function liveSection(catalogueHits) {
+      const q = f.q.trim();
+      if (!ctx.live.enabled || q.length < 2 || C.activeFilterCount({ ...f, q: "" }) > 0) return null;
+      if (!liveState || liveState.q !== q) {
+        liveState = { q, films: [], page: 0, totalPages: 1, loading: false, error: "" };
+        loadLive(liveState);
+      }
+      const known = new Set(catalogueHits.map((film) => film.key));
+      const extra = liveState.films.filter((film) => !known.has(film.key));
+      const body = [];
+      if (extra.length) body.push(view === "grid" ? h("div.film-grid", extra.map((film) => filmCard(film))) : h("div.film-list", extra.map(listRow)));
+      if (liveState.loading) body.push(h("p.muted.live-status", "Searching TMDB…"));
+      else if (liveState.error) body.push(h("p.muted.live-status", liveState.error, " ",
+        h("button.link-btn", { type: "button", onclick: () => loadLive(liveState) }, "Try again")));
+      else if (!extra.length) body.push(h("p.muted.live-status", "No other films on TMDB match this search."));
+      if (!liveState.loading && !liveState.error && liveState.page < liveState.totalPages) {
+        body.push(h("div.load-more", h("button.btn", { type: "button", onclick: () => loadLive(liveState) }, "More from TMDB")));
+      }
+      return h("section.live-results", { aria: { label: "More films from TMDB" } },
+        h("h2.section-title", "More from TMDB"), body);
+    }
+
+    function loadLive(state) {
+      if (state.loading) return;
+      state.loading = true;
+      state.error = "";
+      ctx.live.search(state.q, state.page + 1).then((res) => {
+        const seen = new Set(state.films.map((film) => film.key));
+        state.films.push(...res.films.filter((film) => !seen.has(film.key)));
+        state.page = res.page;
+        state.totalPages = res.totalPages;
+      }, (err) => {
+        state.error = err?.status === 401 ? "Live TMDB search is not available right now." : "Couldn't search TMDB.";
+      }).finally(() => {
+        state.loading = false;
+        if (liveState === state && results.isConnected) renderResults();
+      });
     }
 
     function render() {

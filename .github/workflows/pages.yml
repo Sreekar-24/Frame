@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,7 +33,7 @@ jobs:
       - name: Test app code (Node)
         run: |
           node --version
-          node --test tests/core.test.js tests/library.test.js
+          node --test tests/core.test.js tests/library.test.js tests/tmdb.test.js
 
       - name: Test build script (Python)
         run: python -m unittest discover -s tests -v
@@ -47,10 +47,12 @@ jobs:
             tmdb-${{ hashFiles('letterboxd-top-500.csv') }}-
             tmdb-
 
-      - name: Build site (movie data and local posters)
+      - name: Build site (movie data, local posters, TMDB catalogue, live search)
         env:
           TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
-        run: python scripts/build_movie_data.py --out _site
+        # --extra: TMDB's 10,000 top-rated films as a second catalogue (details cached between runs).
+        # --embed-token: live search from the browser. This makes the read-only token public by design.
+        run: python scripts/build_movie_data.py --out _site --extra 10000 --embed-token
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

@@ -8,8 +8,8 @@
   function filmOfTheDay() {
     const C = ctx.core;
     const lib = ctx.library;
-    // Prefer something the user hasn't watched; fall back to the whole list.
-    const pool = ctx.films.filter((f) => lib.statusOf(f.key) !== "watched");
+    // Prefer something the user hasn't watched and that has its details loaded; fall back to the whole list.
+    const pool = ctx.films.filter((f) => !f.partial && lib.statusOf(f.key) !== "watched");
     const films = pool.length ? pool : ctx.films;
     const film = films[C.dailyIndex(films.length)];
     if (!film) return null;
@@ -73,7 +73,7 @@
       filmOfTheDay(),
       upNext(),
       recentlyWatched(),
-      row("The Top 25", films.slice(0, 25), { href: browseHref({ rankMax: 25 }), subtitle: "Letterboxd's highest-rated films" }),
+      row("The Top 25", films.filter((f) => f.rank).slice(0, 25), { href: browseHref({ rankMax: 25 }), subtitle: "Letterboxd's highest-rated films" }),
       row("Under 100 minutes", unseen(C.query(films, { runtimeMax: 99, sort: "rating" })).slice(0, 20),
         { href: browseHref({ runtimeMax: 99, sort: "rating" }), subtitle: "Great films for a weeknight" }),
       topGenre.map((g) => row(g, unseen(C.query(films, { genres: [g] })).slice(0, 20), { href: browseHref({ genres: [g] }) })),

@@ -1,17 +1,18 @@
 # MovieRoulette
 
-A Letterboxd/IMDb-style site for [Letterboxd's Top 500](https://letterboxd.com/official/list/letterboxds-top-500-films/): discover, track and rate the films, and let the roulette pick tonight's film.
+A Letterboxd/IMDb-style site for [Letterboxd's Top 500](https://letterboxd.com/official/list/letterboxds-top-500-films/) and about 10,000 more films from TMDB: discover, track and rate the films, and let the roulette pick tonight's film.
 
+- **Catalogue**: the Letterboxd Top 500 (ranked), plus TMDB's 10,000 top-rated films. Any other film can be found through live TMDB search.
 - **Home**: film of the day, your watchlist ("Up next") and shelves such as the Top 25, by decade and by genre.
-- **Browse**: search, filters (genre with any/all matching, decade, runtime, TMDB rating, rank, country, language, your library status and lists), sorting, and grid or list view. Filters are kept in the URL, so a filtered view can be bookmarked or shared.
-- **Film pages**: poster, backdrop, synopsis, cast and crew, trailer, links to Letterboxd, TMDB and IMDb, and similar films.
-- **Person pages**: every Top 500 film a director, writer, actor, composer, cinematographer or editor worked on.
+- **Browse**: search, filters (genre with any/all matching, decade, runtime, TMDB rating, Letterboxd rank, country, language, your library status and lists), sorting, and grid or list view. Filters are kept in the URL, so a filtered view can be bookmarked or shared. A text search also shows "More from TMDB": matching films outside the catalogue, with paging.
+- **Film pages**: poster, backdrop, synopsis, cast and crew, trailer, links to Letterboxd, TMDB and IMDb, and similar films. Films outside the Top 500 load their full details when you open them.
+- **Person pages**: every catalogue film a director, writer, actor, composer, cinematographer or editor worked on.
 - **Library**: Watchlist, Watching and Watched shelves, half-star ratings, likes, priorities, notes, and your own lists. Drag or use the arrow buttons to reorder. Export and import a JSON backup.
-- **Roulette**: spin across the Top 500, your watchlist, a list, a person's films or the current filters, with options such as skipping films you've watched. Your last 50 spins are kept.
+- **Roulette**: spin across all films, your watchlist, a list, a person's films or the current filters, with options such as skipping films you've watched. Your last 50 spins are kept.
 
-Your library is stored only in your browser (`localStorage`). Nothing is sent anywhere. A watchlist saved by the old "Jackpot Spinner" version is migrated automatically the first time the new site loads.
+Your library is stored only in your browser (`localStorage`). It is never sent anywhere. Films you add from live search are saved in your browser too, so they are still there after a reload. A watchlist saved by the old "Jackpot Spinner" version is migrated automatically the first time the new site loads.
 
-It is a static site hosted on **GitHub Pages**. Movie details and images are fetched from TMDB **when the site is built** and stored with the site, so the page itself never calls an API and never needs a key.
+It is a static site hosted on **GitHub Pages**. The Top 500's details and images are fetched from TMDB **when the site is built** and stored with the site. The 10,000 extra films are also built in: their search and filter fields are in `movie-data.js`, and the rest of their details are in `data/details-<n>.json` files that load when needed. Their images come from TMDB's image CDN. Only live search and films outside the catalogue call the TMDB API from the browser (see [Security](#security) for the public token this needs).
 
 ## How it works
 
@@ -25,8 +26,9 @@ GitHub secret)                                                         │
                                                               GitHub Pages deploy
 ```
 
-- The TMDB token exists only as a GitHub Actions secret and is used only during the build.
-- `movie-data.js`, `posters/` and `backdrops/` are **build output**. They are not committed to git; they ship only in the Pages deployment.
+- The TMDB token is stored as a GitHub Actions secret. The workflow builds with `--embed-token`, which also writes it into the public `config.js` so the browser can search TMDB live. Build without `--embed-token` to keep it private; live search is then turned off and the rest of the site still works.
+- The workflow builds with `--extra 10000`: TMDB's top-rated list, minus films already in the Top 500. If fewer than 80% of these films arrive, the build fails and the live site stays as it was.
+- `movie-data.js`, `config.js`, `data/`, `posters/` and `backdrops/` are **build output**. They are not committed to git; they ship only in the Pages deployment.
 - Results are cached between runs for 30 days, so rebuilds are quick and call TMDB much less.
 - `tmdb-overrides.json` pins the TMDB id for films that the title and year search matches wrongly. Each entry is keyed by Letterboxd slug and must repeat the CSV year, so a stale entry fails the build instead of silently pointing at the wrong film.
 
@@ -80,23 +82,24 @@ unset TMDB_READ_ACCESS_TOKEN
 python3 -m http.server 8000 --directory _site
 ```
 
-Then open <http://localhost:8000>. Leave the token out to build a list-only version. Options: `--out`, `--cache`, `--max-age-days`, `--min-posters` (see `--help`).
+Then open <http://localhost:8000>. Leave the token out to build a list-only version. Options: `--out`, `--cache`, `--max-age-days`, `--min-posters`, `--extra N` (add TMDB's N top-rated films, up to 10,000; the first run takes a while, later runs use the cache) and `--embed-token` (turn on live search; this makes the token public) (see `--help`).
 
 ## Tests
 
 No packages are needed: the app tests use Node's built-in test runner (Node 18 or later) and the build-script tests use `unittest`.
 
 ```powershell
-node --test tests/core.test.js tests/library.test.js   # app logic: data cleaning, search, filters, randomness, library storage
-python -m unittest discover -s tests -v                # build script: TMDB parsing, overrides, cache schema
+node --test tests/core.test.js tests/library.test.js tests/tmdb.test.js   # app logic: data cleaning, search, filters, randomness, library storage, TMDB client
+python -m unittest discover -s tests -v                                   # build script: TMDB parsing, overrides, cache schema, extra catalogue
 ```
 
 ## Security
 
 | Area | Measure |
 |---|---|
-| Secret | Stored only in GitHub Actions secrets and read from an environment variable. Never printed, cached, committed or sent to the image CDN. |
-| Browser | No API calls at runtime. A strict Content-Security-Policy (`default-src 'none'`, `connect-src 'none'`, no inline scripts or styles) allows only scripts, styles and images from the site itself. |
+| Token | Stored in GitHub Actions secrets and read from an environment variable. It is never printed, cached or committed. **With `--embed-token` (as the workflow builds), it is public in `config.js`**, because a static site can only search TMDB live if the browser has the token. A TMDB read access token is read-only and can't change your account. If it is abused, regenerate it on TMDB and update the secret. If TMDB rejects it, the site turns live search off by itself. |
+| Browser | A strict Content-Security-Policy (`default-src 'none'`, no inline scripts or styles). Scripts and styles load only from the site. Images load from the site and `image.tmdb.org`. Requests go only to the site and `api.themoviedb.org`. TMDB calls send no cookies or referrer. They have a timeout, and their results are cached briefly. |
+| TMDB data | Every live TMDB response goes through the same validation as built data: allowlisted URLs, image paths and trailer keys, and capped numbers and lengths. Adult titles are dropped. |
 | Rendering | All text goes into the page with `textContent` (never `innerHTML`). Links, image paths and trailer URLs are checked against an allowlist. |
 | Your data | Library data and imported backups are validated (keys, statuses, ratings, sizes) before they are stored, so a hand-edited or malicious backup can't inject content. |
 | Workflow | `GITHUB_TOKEN` is read-only (`contents: read`). Only the deploy job gets `pages: write`. Actions are pinned to full commit SHAs, and the checkout doesn't keep git credentials. Pull requests don't trigger the workflow, so forks never see the secret. |
@@ -114,6 +117,7 @@ python -m unittest discover -s tests -v                # build script: TMDB pars
 | `index.html` | Page shell and Content-Security-Policy |
 | `assets/css/app.css` | All styles |
 | `assets/js/core.js` | Film data cleaning, search, filters, people index, randomness (no DOM) |
+| `assets/js/tmdb.js` | Live TMDB search and details client, and the store for library films outside the catalogue (no DOM) |
 | `assets/js/library.js` | Your library: statuses, ratings, lists, order, spins, import/export, storage (no DOM) |
 | `assets/js/ui.js`, `assets/js/app.js` | UI toolkit, router, header search and footer |
 | `assets/js/views/*.js` | Home, Browse, Film, Person, Library and Roulette pages |

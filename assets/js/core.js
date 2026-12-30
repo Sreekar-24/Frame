@@ -28,9 +28,15 @@
     }
   }
 
+  // Images are either local build output (./posters/x.jpg) or a TMDB image path (/x.jpg) served by the TMDB CDN.
   const IMAGE_RE = /^\.\/(posters|backdrops)\/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp)$/;
+  const TMDB_IMAGE_RE = /^\/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp)$/;
+  const TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p/";
+  const TMDB_IMAGE_SIZES = { posters: "w342", backdrops: "w1280" };
   function safeImage(value, folder) {
-    const match = IMAGE_RE.exec(text(value));
+    const v = text(value);
+    if (TMDB_IMAGE_RE.test(v) && TMDB_IMAGE_SIZES[folder]) return `${TMDB_IMAGE_BASE}${TMDB_IMAGE_SIZES[folder]}${v}`;
+    const match = IMAGE_RE.exec(v);
     return match && match[1] === folder ? match[0] : "";
   }
 
@@ -58,26 +64,45 @@
   const TRAILER_RE = /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/;
   const pattern = (re, value) => (re.test(text(value)) ? text(value) : "");
 
+  // The raw record each film was built from, so details loaded later can be merged and re-validated.
+  const RAW = new WeakMap();
+  /** Sort position for films without a Letterboxd rank (TMDB catalogue and live search), after every ranked film. */
+  const UNRANKED_ORDER = 1_000_000;
+
+  /**
+   * Validate one film record. Two sources:
+   * - "letterboxd" (default): needs a rank; key = Letterboxd slug (or rank-N).
+   * - "tmdb": catalogue extras and live search results; needs a tmdbId; key = tmdb-<id>; no rank.
+   * `partial` is true while a TMDB film still lacks its details (chunk file or proxy fetch pending).
+   */
   function sanitizeFilm(raw) {
     if (!raw || typeof raw !== "object") return null;
-    const rank = toInt(raw.rank, 1, 100000);
+    const source = raw.source === "tmdb" ? "tmdb" : "letterboxd";
+    const rank = source === "letterboxd" ? toInt(raw.rank, 1, 100000) : 0;
+    const tmdbId = toInt(raw.tmdbId, 1, 1e10) || null;
     const title = text(raw.title);
-    if (!rank || !title) return null;
-    const url = safeUrl(raw.url, ["letterboxd.com"]);
+    if (!title || (source === "letterboxd" ? !rank : !tmdbId)) return null;
+    const url = safeUrl(raw.url, ["letterboxd.com"]) || (source === "tmdb" ? `https://letterboxd.com/tmdb/${tmdbId}/` : "");
     const imdbId = pattern(/^tt\d{6,10}$/, raw.imdbId);
     const rating = Number(raw.rating);
+    const releaseDate = pattern(/^\d{4}-\d{2}-\d{2}$/, raw.releaseDate);
+    const chunk = Number.isInteger(raw.chunk) && raw.chunk >= 0 && raw.chunk <= 100000 ? raw.chunk : -1;
     const film = {
-      key: slugFromUrl(url) || `rank-${rank}`,
+      key: source === "tmdb" ? `tmdb-${tmdbId}` : slugFromUrl(url) || `rank-${rank}`,
+      source,
       rank,
+      order: rank || UNRANKED_ORDER,
+      chunk,
+      partial: source === "tmdb" && (chunk >= 0 || raw.stub === true),
       title,
-      year: toInt(raw.year, 1870, 2100),
+      year: toInt(raw.year, 1870, 2100) || toInt(releaseDate.slice(0, 4), 1870, 2100),
       url,
       originalTitle: text(raw.originalTitle),
       poster: safeImage(raw.poster, "posters"),
       backdrop: safeImage(raw.backdrop, "backdrops"),
       overview: text(raw.overview),
       tagline: text(raw.tagline),
-      releaseDate: pattern(/^\d{4}-\d{2}-\d{2}$/, raw.releaseDate),
+      releaseDate,
       runtime: toInt(raw.runtime, 1, 1500),
       certification: pattern(/^[A-Za-z0-9+-]{1,8}$/, raw.certification),
       genres: textList(raw.genres),
@@ -95,8 +120,8 @@
       votes: toInt(raw.votes, 0, 1e9),
       collection: text(raw.collection),
       trailer: pattern(TRAILER_RE, raw.trailer),
-      tmdbId: toInt(raw.tmdbId, 1, 1e10) || null,
-      tmdbUrl: safeUrl(raw.tmdbUrl, ["www.themoviedb.org"]),
+      tmdbId,
+      tmdbUrl: safeUrl(raw.tmdbUrl, ["www.themoviedb.org"]) || (source === "tmdb" ? `https://www.themoviedb.org/movie/${tmdbId}` : ""),
       imdbUrl: imdbId ? `https://www.imdb.com/title/${imdbId}/` : "",
     };
     if (fold(film.originalTitle) === fold(title)) film.originalTitle = "";
@@ -107,16 +132,134 @@
       ...film.composers, ...film.cinematographers, ...film.editors].join(" "));
     film.searchFold = ` ${[film.titleFold, film.originalFold, film.peopleFold, fold(film.keywords.join(" ")),
       fold(film.genres.join(" ")), fold(film.countries.join(" ")), film.year || ""].join(" ")}`;
+    RAW.set(film, raw);
     return film;
   }
 
+  /** The raw record behind a sanitized film (for storing it or merging details later). */
+  const rawOf = (film) => RAW.get(film) || null;
+
+  /**
+   * Load the catalogue: Letterboxd films by rank, then TMDB films in file order (TMDB's top-rated order).
+   * Duplicate keys are dropped, and so is a TMDB film whose tmdbId is already in the catalogue.
+   */
   function loadFilms(data) {
-    const seen = new Set();
-    return (Array.isArray(data?.films) ? data.films : [])
-      .map(sanitizeFilm)
-      .filter(Boolean)
-      .sort((a, b) => a.rank - b.rank)
-      .filter((film) => (seen.has(film.key) ? false : seen.add(film.key)));
+    const all = (Array.isArray(data?.films) ? data.films : []).map(sanitizeFilm).filter(Boolean);
+    const ranked = all.filter((f) => f.source === "letterboxd").sort((a, b) => a.rank - b.rank);
+    const extra = all.filter((f) => f.source === "tmdb");
+    extra.forEach((f, i) => { f.order = 100_000 + i; });
+    const keys = new Set();
+    const ids = new Set();
+    return [...ranked, ...extra].filter((film) => {
+      if (keys.has(film.key) || (film.source === "tmdb" && ids.has(film.tmdbId))) return false;
+      keys.add(film.key);
+      if (film.tmdbId) ids.add(film.tmdbId);
+      return true;
+    });
+  }
+
+  /**
+   * Merge details (a chunk entry or a converted TMDB response) into a partial film, in place, so every
+   * reference to the film (byKey, rows, the library) sees them. Returns true when the film changed.
+   */
+  function mergeDetails(film, details) {
+    const base = RAW.get(film);
+    if (!base || !details || typeof details !== "object" || Array.isArray(details)) return false;
+    const next = sanitizeFilm({ ...base, ...details, source: base.source, rank: base.rank, tmdbId: base.tmdbId ?? details.tmdbId,
+      title: text(details.title) || base.title, chunk: -1, stub: false });
+    if (!next || next.key !== film.key) return false;
+    next.order = film.order;
+    Object.assign(film, next);
+    RAW.set(film, RAW.get(next));
+    return true;
+  }
+
+  // ---------- TMDB API responses (from the search proxy) -> site records ----------
+  const WRITER_JOBS = ["Screenplay", "Writer", "Story", "Novel", "Author", "Original Story"];
+  const COMPOSER_JOBS = ["Original Music Composer", "Music", "Composer"];
+  const YOUTUBE_KEY_RE = /^[A-Za-z0-9_-]{11}$/;
+  const list = (v) => (Array.isArray(v) ? v : []);
+
+  function languageName(code) {
+    const c = text(code);
+    if (!/^[a-z]{2,3}$/i.test(c)) return "";
+    try { return new Intl.DisplayNames(["en"], { type: "language" }).of(c) || c.toUpperCase(); } catch { return c.toUpperCase(); }
+  }
+
+  function crewNames(crew, jobs, limit = 4) {
+    const names = [];
+    for (const person of crew) {
+      const name = text(person?.name);
+      if (jobs.includes(person?.job) && name && !names.includes(name)) names.push(name);
+    }
+    return names.slice(0, limit);
+  }
+
+  /** Convert a TMDB /movie/{id} response (credits, keywords, release_dates, videos appended) into a sanitized film. */
+  function filmFromTmdb(d) {
+    if (!d || typeof d !== "object" || d.adult === true) return null;
+    const id = toInt(d.id, 1, 1e10);
+    if (!id) return null;
+    const credits = d.credits && typeof d.credits === "object" ? d.credits : {};
+    const crew = list(credits.crew);
+    const spoken = new Map(list(d.spoken_languages).map((l) => [text(l?.iso_639_1), text(l?.english_name) || text(l?.name)]));
+    const us = list(d.release_dates?.results).find((r) => r?.iso_3166_1 === "US");
+    const certification = list(us?.release_dates).map((r) => text(r?.certification)).find((c) => /^[A-Za-z0-9+-]{1,8}$/.test(c)) || "";
+    const trailers = list(d.videos?.results)
+      .filter((v) => v?.site === "YouTube" && v?.type === "Trailer" && YOUTUBE_KEY_RE.test(text(v?.key)))
+      .sort((a, b) => (!a.official - !b.official) || ((a.iso_639_1 !== "en") - (b.iso_639_1 !== "en")));
+    return sanitizeFilm({
+      source: "tmdb",
+      tmdbId: id,
+      title: text(d.title) || text(d.original_title),
+      originalTitle: text(d.original_title),
+      overview: text(d.overview),
+      tagline: text(d.tagline),
+      releaseDate: text(d.release_date),
+      runtime: d.runtime,
+      certification,
+      genres: list(d.genres).map((g) => text(g?.name)),
+      keywords: list(d.keywords?.keywords).slice(0, 25).map((k) => text(k?.name)),
+      countries: list(d.production_countries).map((c) => text(c?.name)),
+      languages: [...spoken.values()].filter(Boolean),
+      originalLanguage: spoken.get(text(d.original_language)) || languageName(d.original_language),
+      directors: crewNames(crew, ["Director"]),
+      writers: crewNames(crew, WRITER_JOBS),
+      composers: crewNames(crew, COMPOSER_JOBS),
+      cinematographers: crewNames(crew, ["Director of Photography"]),
+      editors: crewNames(crew, ["Editor"]),
+      cast: list(credits.cast).slice(0, 15).map((p) => ({ name: text(p?.name), character: text(p?.character) })),
+      rating: Math.round(Number(d.vote_average) * 10) / 10,
+      votes: d.vote_count,
+      collection: text(d.belongs_to_collection?.name),
+      trailer: trailers.length ? `https://www.youtube.com/watch?v=${trailers[0].key}` : "",
+      imdbId: text(d.imdb_id) || text(d.external_ids?.imdb_id),
+      poster: d.poster_path,
+      backdrop: d.backdrop_path,
+    });
+  }
+
+  /**
+   * Convert one TMDB search result into a partial ("stub") film; its details are fetched when it is opened.
+   * `genreNames` maps TMDB genre ids to names (movie-data.js `tmdbGenres`), since search results only carry ids.
+   */
+  function filmFromSearchResult(item, genreNames = null) {
+    if (!item || typeof item !== "object" || item.adult === true) return null;
+    const genreName = (id) => (genreNames && typeof genreNames === "object" && Object.prototype.hasOwnProperty.call(genreNames, id) ? text(genreNames[id]) : "");
+    return sanitizeFilm({
+      source: "tmdb", stub: true,
+      tmdbId: item.id,
+      title: text(item.title) || text(item.original_title),
+      originalTitle: text(item.original_title),
+      releaseDate: text(item.release_date),
+      overview: text(item.overview),
+      genres: list(item.genre_ids).map(genreName),
+      originalLanguage: languageName(item.original_language),
+      rating: Math.round(Number(item.vote_average) * 10) / 10,
+      votes: item.vote_count,
+      poster: item.poster_path,
+      backdrop: item.backdrop_path,
+    });
   }
 
   // ---------- Lookups and facets ----------
@@ -178,12 +321,13 @@
     else if (film.titleFold.startsWith(phrase)) score += 50;
     else if (film.titleFold.includes(phrase)) score += 25;
     if (` ${film.peopleFold} `.includes(` ${phrase} `)) score += 30;
-    return score + (1 - film.rank / 100000);
+    return score + (1 - film.order / 10_000_000);
   }
 
   // ---------- Filters ----------
   const STATUSES = ["all", "unseen", "watchlist", "watching", "watched", "tracked", "untracked"];
-  const byRank = (a, b) => a.rank - b.rank;
+  // Letterboxd rank first, then the TMDB catalogue in its own order, then live-search films.
+  const byRank = (a, b) => a.order - b.order;
   const SORTS = {
     relevance: null,
     rank: byRank,
@@ -265,7 +409,7 @@
     if (f.runtimeMin && (!film.runtime || film.runtime < f.runtimeMin)) return false;
     if (f.runtimeMax && (!film.runtime || film.runtime > f.runtimeMax)) return false;
     if (f.ratingMin && film.rating < f.ratingMin) return false;
-    if (f.rankMax && film.rank > f.rankMax) return false;
+    if (f.rankMax && (!film.rank || film.rank > f.rankMax)) return false;
     if (skip !== "countries" && f.countries.length && !f.countries.some((c) => has(film.countries, c))) return false;
     if (skip !== "languages" && f.languages.length && !has(f.languages, film.originalLanguage)) return false;
     if (skip !== "keywords" && f.keywords.length && !f.keywords.every((k) => has(film.keywords, k))) return false;
@@ -336,7 +480,7 @@
         return [other, score];
       })
       .filter(([, score]) => score >= 3)
-      .sort((a, b) => b[1] - a[1] || a[0].rank - b[0].rank)
+      .sort((a, b) => b[1] - a[1] || a[0].order - b[0].order)
       .slice(0, limit)
       .map(([other]) => other);
   }
@@ -369,7 +513,8 @@
   const decadeLabel = (d) => `${d}s`;
 
   return {
-    text, fold, safeUrl, safeImage, slugFromUrl, sanitizeFilm, loadFilms,
+    text, fold, safeUrl, safeImage, slugFromUrl, sanitizeFilm, loadFilms, rawOf, mergeDetails,
+    filmFromTmdb, filmFromSearchResult, UNRANKED_ORDER,
     ROLE_FIELDS, namesFor, buildPeople, tally, FACETS,
     tokens, searchScore,
     STATUSES, SORTS, SORT_LABELS, DEFAULT_FILTERS, normalizeFilters, effectiveSort, activeFilterCount,

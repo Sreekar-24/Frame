@@ -2,13 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://image.tmdb.org; connect-src 'self' https://api.themoviedb.org; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#14181c">
-<meta name="description" content="Discover, track and rate the films of Letterboxd's Top 500: browse by genre, decade or director, keep a watchlist and lists, and let the roulette pick tonight's film.">
-<title>MovieRoulette: discover, track and spin the Letterboxd Top 500</title>
+<meta name="description" content="Discover, track and rate films: Letterboxd's Top 500 plus thousands more from TMDB. Browse by genre, decade or director, keep a watchlist and lists, and let the roulette pick tonight's film.">
+<title>MovieRoulette: discover, track and spin the Letterboxd Top 500 and beyond</title>
 <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="./assets/css/app.css">
 </head>
@@ -20,8 +20,10 @@
 </main>
 <footer id="site-footer" class="site-footer"></footer>
 <div id="toasts" class="toasts" aria-live="polite"></div>
+<script src="./config.js"></script>
 <script src="./movie-data.js"></script>
 <script src="./assets/js/core.js"></script>
+<script src="./assets/js/tmdb.js"></script>
 <script src="./assets/js/library.js"></script>
 <script src="./assets/js/ui.js"></script>
 <script src="./assets/js/views/film.js"></script>
