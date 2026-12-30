@@ -34,11 +34,15 @@
 
   function castGrid(film) {
     if (!film.cast.length) return null;
-    return h("section.detail-section",
-      h("h2.section-title", "Cast"),
-      h("div.cast-grid", film.cast.map((p) => h("a.cast-card", { href: personHref(p.name) },
-        h("span.cast-avatar", { aria: { hidden: "true" } }, p.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("")),
-        h("span.cast-text", h("span.cast-name", p.name), p.character ? h("span.cast-role", p.character) : null)))));
+    return h("section.detail-section.reveal",
+      h("h2.section-title", "Cast & crew"),
+      h("div.cast-grid", film.cast.map((p, i) => {
+        const card = h("a.cast-card.spot", { href: personHref(p.name) },
+          h("span.cast-avatar", { aria: { hidden: "true" } }, p.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("")),
+          h("span.cast-text", h("span.cast-name", p.name), p.character ? h("span.cast-role", p.character) : null));
+        card.style.setProperty("--i", String(Math.min(i, 16)));
+        return card;
+      })));
   }
 
   // ---------- "Your activity" panel: status, priority, rating, like, lists, notes ----------
@@ -57,19 +61,21 @@
       const statusButtons = h("div.status-buttons", { role: "group", aria: { label: "Status" } },
         STATUS_OPTIONS.map(([value, ic, label]) => h(`button.status-btn.status-${value}${status === value ? ".on" : ""}`, {
           type: "button", aria: { pressed: String(status === value) },
-          onclick: () => {
+          onclick: (e) => {
             const before = status;
+            const btn = e.currentTarget;
             lib.toggleStatus(key, value);
             const after = lib.statusOf(key);
+            if (after) MR.motion?.burst(btn, value);
             toast(after ? `${film.title} → ${STATUS_LABELS[after]}` : `Removed from ${STATUS_LABELS[before]}`,
-              { undo: () => lib.setStatus(key, before) });
+              { undo: () => lib.setStatus(key, before), kind: after ? "success" : "info", icon: after ? MR.ui.STATUS_ICON[after] : "x" });
           },
-        }, icon(status === value ? "check" : ic, 18), h("span", label))));
+        }, icon(status === value ? "check" : MR.ui.STATUS_ICON[value] || ic, 18), h("span", label))));
 
       const like = h(`button.like-btn${entry?.liked ? ".on" : ""}`, {
         type: "button", aria: { pressed: String(Boolean(entry?.liked)) },
-        onclick: () => lib.toggleLike(key),
-      }, icon("heart", 20), h("span", entry?.liked ? "Liked" : "Like"));
+        onclick: (e) => { const btn = e.currentTarget; if (!entry?.liked) MR.motion?.burst(btn, "like"); lib.toggleLike(key); },
+      }, icon("heart", 22), h("span", entry?.liked ? "Liked" : "Like"));
 
       const priority = h("div.priority-row",
         h("span.field-label", "Priority"),
@@ -108,7 +114,7 @@
       if (entry?.watchedAt) meta.push(`Watched ${new Date(entry.watchedAt).toLocaleDateString()}`);
 
       panel.replaceChildren(...[
-        h("h2.activity-title", "Your activity"),
+        h("div.activity-head", h("h2.activity-title", "Quick actions"), h("span.activity-mark", { aria: { hidden: "true" } }, icon("frame", 16))),
         statusButtons,
         h("div.rate-row", starRating(key), like),
         priority,
@@ -149,9 +155,87 @@
 
   function scoreBlock(film) {
     return h("div.scores",
-      film.rank ? h("div.score", h("span.score-value", `#${film.rank}`), h("span.score-label", "Letterboxd Top 500")) : null,
-      film.rating ? h("div.score", h("span.score-value", icon("star", 18), film.rating.toFixed(1)),
-        h("span.score-label", `TMDB · ${film.votes.toLocaleString()} votes`)) : null);
+      film.rating ? h("div.score.score-tmdb", h("span.score-value", icon("star", 20), h("b", film.rating.toFixed(1)), h("small", "/10")),
+        h("span.score-label", `TMDB · ${film.votes.toLocaleString()} ratings`)) : null,
+      film.rank ? h("div.score.score-rank", h("span.score-value", icon("trophy", 18), h("b", `#${film.rank}`)), h("span.score-label", "Letterboxd Top 500")) : null);
+  }
+
+  /** The hero's main actions: watchlist and watched (in sync with the activity panel), lists, trailer and share. */
+  function heroActions(film) {
+    const lib = ctx.library;
+    const wrap = h("div.hero-actions-row");
+    const render = () => {
+      const status = lib.statusOf(film.key);
+      const inList = status === "watchlist";
+      const seen = status === "watched";
+      const watchBtn = h(`button.btn.btn-primary.magnetic.hero-watchlist${inList ? ".is-on" : ""}`, {
+        type: "button", aria: { pressed: String(inList) },
+        onclick: () => { MR.motion?.burst(watchBtn, "watchlist"); MR.ui.toggleStatusToast(film, "watchlist"); },
+      }, icon(inList ? "bookmarkCheck" : "bookmark", 17), inList ? "On watchlist" : "Add to watchlist");
+      const seenBtn = h(`button.btn.btn-outline.hero-watched${seen ? ".is-on" : ""}`, {
+        type: "button", aria: { pressed: String(seen) },
+        onclick: () => { MR.motion?.burst(seenBtn, "watched"); MR.ui.toggleStatusToast(film, "watched"); },
+      }, icon(seen ? "check" : "eye", 17), seen ? "Watched" : "Mark as watched");
+      const share = h("button.icon-btn.icon-btn-lg", {
+        type: "button", aria: { label: "Copy link to this film" }, title: "Copy link",
+        onclick: () => {
+          const url = `${location.origin}${location.pathname}${MR.ui.filmHref(film)}`;
+          const copy = navigator.clipboard?.writeText ? navigator.clipboard.writeText(url) : Promise.reject(new Error("no clipboard"));
+          copy.then(() => toast("Link copied", { kind: "success", icon: "check" }), () => toast(url));
+        },
+      }, icon("share", 18));
+      wrap.replaceChildren(...[watchBtn, seenBtn,
+        film.trailer ? h("a.icon-btn.icon-btn-lg", { href: film.trailer, target: "_blank", rel: "noopener noreferrer", aria: { label: "Watch trailer" }, title: "Watch trailer" }, icon("playCircle", 19)) : null,
+        h("button.icon-btn.icon-btn-lg", { type: "button", aria: { label: "Add to a list" }, title: "Add to a list", onclick: () => listPicker(film) }, icon("lists", 18)),
+        share].filter(Boolean));
+    };
+    render();
+    const off = lib.onChange((change) => {
+      if (!wrap.isConnected) { off(); return; }
+      if (change.type === "film" && change.key !== film.key) return;
+      if (change.type === "order" || change.type === "spins") return;
+      render();
+    });
+    return wrap;
+  }
+
+  /** Right-hand credits column in the hero: director, writer, genres, runtime. */
+  function creditColumn(film) {
+    const C = ctx.core;
+    const item = (label, value) => (value && (!Array.isArray(value) || value.length) ? h("div.credit", h("dt", label), h("dd", value)) : null);
+    return h("dl.credit-col",
+      item("Director", film.directors.length ? personLinks(film.directors.slice(0, 2)) : null),
+      item("Writer", film.writers.length ? personLinks(film.writers.slice(0, 2)) : null),
+      item("Genres", film.genres.slice(0, 3).join(", ")),
+      item("Runtime", C.formatRuntime(film.runtime)));
+  }
+
+  /** Sticky in-page tabs that scroll to each section and follow the scroll position. */
+  function sectionTabs(sections) {
+    const live = sections.filter(([, node]) => node);
+    if (live.length < 2) return null;
+    const nav = h("nav.film-tabs", { aria: { label: "Film sections" } });
+    const links = live.map(([label, node], i) => {
+      const id = `sec-${label.toLowerCase().replace(/[^a-z]+/g, "-")}`;
+      node.id = id;
+      return h(`button.film-tab${i === 0 ? ".on" : ""}`, {
+        type: "button",
+        onclick: () => node.scrollIntoView({ behavior: MR.motion?.reduced() ? "auto" : "smooth", block: "start" }),
+      }, label);
+    });
+    nav.append(...links);
+    if ("IntersectionObserver" in root) {
+      const watcher = new IntersectionObserver((entries) => {
+        if (!nav.isConnected) { watcher.disconnect(); return; }
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          const i = live.findIndex(([, node]) => node === e.target);
+          links.forEach((l, j) => l.classList.toggle("on", j === i));
+        }
+      }, { rootMargin: "-30% 0px -60% 0px" });
+      requestAnimationFrame(() => live.forEach(([, node]) => watcher.observe(node)));
+    }
+    return nav;
   }
 
   /**
@@ -159,41 +243,51 @@
    * plus the actions passed in `actions`, e.g. "Spin again").
    */
   function renderFilm(film, { mode = "page", actions = null } = {}) {
-    const director = film.directors.length ? h("p.hero-director", "Directed by ", personLinks(film.directors)) : null;
+    const art = film.backdrop || film.poster;
     const hero = h(`section.film-hero${film.backdrop ? ".has-backdrop" : ""}`,
-      film.backdrop ? h("div.hero-backdrop", { aria: { hidden: "true" } },
-        h("img", { src: film.backdrop, alt: "", decoding: "async", onerror: (e) => e.target.remove() })) : null,
+      art ? MR.ui.setImageVar(h("div.film-hero-bg.parallax", { aria: { hidden: "true" }, dataset: { speed: "0.2" } }), art, "--bg") : null,
+      h("div.film-hero-shade", { aria: { hidden: "true" } }),
       h("div.hero-inner",
-        poster(film, "lg"),
+        h("div.hero-poster", MR.ui.setImageVar(h("span.hero-poster-glow", { aria: { hidden: "true" } }), film.poster), poster(film, "lg")),
         h("div.hero-text",
-          mode === "result" ? h("p.eyebrow", icon("dice", 14), "The roulette picked") : null,
+          mode === "result" ? h("p.eyebrow", icon("dice", 14), "The roulette picked")
+            : h("p.eyebrow", film.rank ? `Letterboxd Top 500 · #${film.rank}` : "From the TMDB catalogue"),
           h(mode === "page" ? "h1.film-title" : "h2.film-title", film.title),
           film.originalTitle ? h("p.original-title", film.originalTitle) : null,
           heroMeta(film),
-          director,
-          film.genres.length ? h("div.tags", tagLinks(film.genres, "genres")) : null,
           scoreBlock(film),
-          actions ? h("div.result-actions", actions) : null)));
+          heroActions(film),
+          film.tagline ? h("p.hero-tagline", film.tagline) : null,
+          actions ? h("div.result-actions", actions) : null),
+        creditColumn(film)));
 
-    const main = h("div.film-main",
-      film.tagline ? h("p.tagline", film.tagline) : null,
+    const about = h("section.detail-section.about.reveal",
+      h("h2.section-title", "Synopsis"),
       film.overview ? h("p.overview", film.overview)
         : h("p.overview.muted", film.partial ? "Loading details…" : film.tmdbId ? "No synopsis available." : "Details from TMDB aren't available for this film yet. The Letterboxd link below still works."),
-      externalLinks(film),
-      h("section.detail-section", h("h2.section-title", "Details"), factsList(film)),
-      castGrid(film),
-      film.keywords.length ? h("section.detail-section", h("h2.section-title", "Themes & keywords"),
-        h("div.tags", tagLinks(film.keywords, "keywords"))) : null);
+      film.genres.length ? h("div.tags", tagLinks(film.genres, "genres")) : null,
+      externalLinks(film));
+    const details = h("section.detail-section.reveal", h("h2.section-title", "Details"), factsList(film));
+    const cast = castGrid(film);
+    const themes = film.keywords.length ? h("section.detail-section.reveal", h("h2.section-title", "Themes & keywords"),
+      h("div.tags", tagLinks(film.keywords, "keywords"))) : null;
 
-    const body = h("div.film-body", main, activityPanel(film, { compact: mode === "result" }));
     const similar = ctx.core.similarFilms(film, ctx.films, 14);
-    const more = similar.length ? row("More like this", similar, { subtitle: "Shared director, genres, themes and cast" }) : null;
+    const more = similar.length ? row("Similar films", similar, { eyebrow: "If you like this", subtitle: "Shared director, genres, themes and cast" }) : null;
     const directorRows = film.directors.slice(0, 2).map((name) => {
       const others = ctx.films.filter((f) => f.key !== film.key && f.directors.includes(name));
-      return others.length ? row(`More from ${name}`, others, { href: personHref(name) }) : null;
+      return others.length ? row(`More from ${name}`, others, { href: personHref(name), eyebrow: "Filmography" }) : null;
     });
 
-    const view = h(`article.film-view.film-view-${mode}${film.partial ? ".loading-details" : ""}`, { dataset: { key: film.key } }, hero, body, more, directorRows);
+    const tabs = mode === "page"
+      ? sectionTabs([["About", about], ["Cast & Crew", cast], ["Details", details], ["Similar Films", more]])
+      : null;
+    const main = h("div.film-main", tabs, about, cast, details, themes);
+    const body = h("div.film-body", main, activityPanel(film, { compact: mode === "result" }));
+
+    const view = h(`article.film-view.film-view-${mode}${film.partial ? ".loading-details" : ""}`,
+      { dataset: { key: film.key, ambient: mode === "page" ? film.poster || film.backdrop || "" : "" } }, hero, body, more, directorRows);
+    if (film.genres[0]) MR.ui.setGenreVars(view, film.genres[0]);
     // Films from the TMDB catalogue or live search load their cast, synopsis etc. on first open.
     if (film.partial) {
       ctx.ensureDetails(film).then(() => {

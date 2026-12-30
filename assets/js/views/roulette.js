@@ -9,8 +9,8 @@
   const { h, icon, ctx, filmHref, toast } = MR.ui;
   const views = (MR.views = MR.views || {});
   const MAX_SEGMENTS = 24;
-  const COLORS = ["#1f2a36", "#263445", "#2c3d50", "#1b2631"];
-  const ACCENTS = ["#f5c518", "#ff8000", "#00e054", "#40bcf4"];
+  const COLORS = ["#141417", "#1b1b20", "#17171b", "#202026"];
+  const ACCENTS = ["#d4f54a", "#c9a96e", "#7aa7ff", "#f2f0ea"];
 
   const SOURCES = [
     ["all", "All films"], ["watchlist", "My watchlist"], ["watching", "Currently watching"], ["watched", "Films I've watched (rewatch)"],
@@ -132,19 +132,19 @@
         g.rotate(start + seg / 2);
         g.textAlign = "right";
         g.textBaseline = "middle";
-        g.fillStyle = "#e8edf2";
+        g.fillStyle = "#f2f0ea";
         const fontSize = Math.max(10, Math.min(14, (seg * r) / 2.4));
-        g.font = `600 ${fontSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+        g.font = `600 ${fontSize}px Inter, system-ui, -apple-system, "Segoe UI", sans-serif`;
         g.fillText(shorten(film.title, n > 16 ? 20 : 26), r - 18, 0);
         g.restore();
       }
       // hub
       g.beginPath();
       g.arc(r, r, r * 0.14, 0, Math.PI * 2);
-      g.fillStyle = "#0f151c";
+      g.fillStyle = "#09090b";
       g.fill();
       g.lineWidth = 3;
-      g.strokeStyle = "#f5c518";
+      g.strokeStyle = "#d4f54a";
       g.stroke();
     }
 
@@ -239,10 +239,10 @@
     let o = readOptions(route.params);
     let spinning = false;
     const wheel = createWheel();
-    const stage = h("div.wheel-stage", h("div.wheel-pointer", { aria: { hidden: "true" } }), wheel.canvas);
+    const stage = h("div.wheel-stage", h("div.wheel-halo", { aria: { hidden: "true" } }), h("div.wheel-pointer", { aria: { hidden: "true" } }), wheel.canvas);
     const optsHost = h("div.options-host");
     const poolInfo = h("p.pool-info", { aria: { live: "polite" } });
-    const spinBtn = h("button.btn.btn-primary.btn-lg.spin-btn", { type: "button" }, icon("dice", 20), "Spin");
+    const spinBtn = h("button.btn.btn-primary.btn-lg.spin-btn.magnetic", { type: "button" }, icon("dice", 20), "Spin");
     const result = h("div.roulette-result", { tabIndex: -1 });
     const historyHost = h("div.history-host");
     const announcer = h("p.sr-only", { aria: { live: "assertive" } });
@@ -275,6 +275,9 @@
       spinning = false;
       poolSignature = films.map((f) => f.key).join(",");   // keep the landed wheel on screen
       stage.classList.remove("spinning");
+      stage.classList.add("landed");
+      setTimeout(() => stage.classList.remove("landed"), 1200);
+      MR.motion?.confetti(stage);
       lib.recordSpin(winner.key);
       announcer.textContent = `The roulette picked ${winner.title}${winner.year ? ` (${winner.year})` : ""}.`;
       showResult(winner);
@@ -307,10 +310,10 @@
     refresh();
 
     return h("div.roulette",
-      h("div.page-head", h("div", h("h1", "Roulette"),
-        h("p.muted", "Can't decide? Narrow the pool and let the wheel choose. Every film in the pool has the same chance."))),
+      h("div.page-head", h("div", h("p.eyebrow", "Can't decide?"), h("h1.page-title", "Let the wheel ", h("em", "choose"), "."),
+        h("p.muted", "Narrow the pool, then spin. Every film in the pool has exactly the same chance."))),
       h("div.roulette-layout",
-        h("div.roulette-controls", optsHost, poolInfo, spinBtn),
+        h("div.roulette-controls.spot", optsHost, poolInfo, spinBtn),
         stage),
       announcer,
       result,

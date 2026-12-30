@@ -1,7 +1,8 @@
-# MovieRoulette
+# Frame+
 
-A Letterboxd/IMDb-style site for [Letterboxd's Top 500](https://letterboxd.com/official/list/letterboxds-top-500-films/) and about 10,000 more films from TMDB: discover, track and rate the films, and let the roulette pick tonight's film.
+*Cinema, for the curious.* Frame+ (repository: MovieRoulette) is a cinematic site for [Letterboxd's Top 500](https://letterboxd.com/official/list/letterboxds-top-500-films/) and about 10,000 more films from TMDB: discover, track and rate the films, and let the roulette pick tonight's film.
 
+- **Design**: ink-black surfaces with a lime accent; DM Serif Display, Inter and IBM Plex Mono (self-hosted). A left rail on desktop becomes an icon rail on tablets and a bottom tab bar on phones. Motion includes scroll reveals, 3D poster tilt with a sheen, poster-coloured glows, rows where neighbouring cards shift on hover, genre tiles in each genre's own gradient, a Ken Burns hero, action bursts and roulette confetti. All of it is turned off under `prefers-reduced-motion`.
 - **Catalogue**: the Letterboxd Top 500 (ranked), plus TMDB's 10,000 top-rated films. Any other film can be found through live TMDB search.
 - **Home**: film of the day, your watchlist ("Up next") and shelves such as the Top 25, by decade and by genre.
 - **Browse**: search, filters (genre with any/all matching, decade, runtime, TMDB rating, Letterboxd rank, country, language, your library status and lists), sorting, and grid or list view. Filters are kept in the URL, so a filtered view can be bookmarked or shared. A text search also shows "More from TMDB": matching films outside the catalogue, with paging.
@@ -98,7 +99,7 @@ python -m unittest discover -s tests -v                                   # buil
 | Area | Measure |
 |---|---|
 | Token | Stored in GitHub Actions secrets and read from an environment variable. It is never printed, cached or committed. **With `--embed-token` (as the workflow builds), it is public in `config.js`**, because a static site can only search TMDB live if the browser has the token. A TMDB read access token is read-only and can't change your account. If it is abused, regenerate it on TMDB and update the secret. If TMDB rejects it, the site turns live search off by itself. |
-| Browser | A strict Content-Security-Policy (`default-src 'none'`, no inline scripts or styles). Scripts and styles load only from the site. Images load from the site and `image.tmdb.org`. Requests go only to the site and `api.themoviedb.org`. TMDB calls send no cookies or referrer. They have a timeout, and their results are cached briefly. |
+| Browser | A strict Content-Security-Policy (`default-src 'none'`, no inline scripts or styles). Scripts, styles and fonts load only from the site (`font-src 'self'`; the fonts are bundled in `assets/fonts`). Dynamic styling (images, genre colours, motion) is set through CSSOM custom properties, which the policy allows. Images load from the site and `image.tmdb.org`. Requests go only to the site and `api.themoviedb.org`. TMDB calls send no cookies or referrer. They have a timeout, and their results are cached briefly. |
 | TMDB data | Every live TMDB response goes through the same validation as built data: allowlisted URLs, image paths and trailer keys, and capped numbers and lengths. Adult titles are dropped. |
 | Rendering | All text goes into the page with `textContent` (never `innerHTML`). Links, image paths and trailer URLs are checked against an allowlist. |
 | Your data | Library data and imported backups are validated (keys, statuses, ratings, sizes) before they are stored, so a hand-edited or malicious backup can't inject content. |
@@ -115,11 +116,13 @@ python -m unittest discover -s tests -v                                   # buil
 | Path | Purpose |
 |---|---|
 | `index.html` | Page shell and Content-Security-Policy |
-| `assets/css/app.css` | All styles |
+| `assets/css/app.css` | All styles: the Frame+ design system, layout, motion and breakpoints |
+| `assets/fonts/` | Self-hosted fonts (SIL Open Font License; see its README) |
+| `assets/js/motion.js` | Scroll reveals, tilt, spotlights, magnetic buttons, parallax, ambient colour, bursts, confetti, count-ups |
 | `assets/js/core.js` | Film data cleaning, search, filters, people index, randomness (no DOM) |
 | `assets/js/tmdb.js` | Live TMDB search and details client, and the store for library films outside the catalogue (no DOM) |
 | `assets/js/library.js` | Your library: statuses, ratings, lists, order, spins, import/export, storage (no DOM) |
-| `assets/js/ui.js`, `assets/js/app.js` | UI toolkit, router, header search and footer |
+| `assets/js/ui.js`, `assets/js/app.js` | UI toolkit and icon set, router, rail navigation, header search and footer |
 | `assets/js/views/*.js` | Home, Browse, Film, Person, Library and Roulette pages |
 | `letterboxd-top-500.csv` | Source list: rank, title, year, Letterboxd URL |
 | `tmdb-overrides.json` | Manual TMDB ids for films the automatic match gets wrong |

@@ -46,11 +46,11 @@
     });
 
     return h("div.person-page",
-      h("div.page-head.person-head",
+      h("div.page-head.person-head.spot",
         h("div.person-avatar", { aria: { hidden: "true" } }, name.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase()),
         h("div",
           h("p.eyebrow", roles.join(" · ")),
-          h("h1", name),
+          h("h1.page-title", name),
           h("p.muted",
             `${allFilms.length} film${allFilms.length === 1 ? "" : "s"}`,
             years.length ? ` · ${Math.min(...years)}–${Math.max(...years)}` : "",

@@ -154,14 +154,16 @@
       if (location.hash !== hash) return;
       const [node, title] = notFound("This film couldn't be loaded from TMDB. Check your connection and try again.");
       main.replaceChildren(node);
-      document.title = `${title} · MovieRoulette`;
+      document.title = `${title} · Frame+`;
     });
     return page;
   }
 
   function notFound(message = "There's no page at this address.") {
-    return [h("div.empty-state.page", h("h1", "Page not found"), h("p.muted", message),
-      h("div.btn-row", h("a.btn.btn-primary", { href: "#/" }, "Go home"), h("a.btn", { href: "#/browse" }, "Browse films"))), "Not found"];
+    return [h("div.empty-state.page.empty-cinematic",
+      h("span.empty-icon", icon("reel", 44)),
+      h("h1", "Page not found"), h("p.muted", message),
+      h("div.btn-row", h("a.btn.btn-primary.magnetic", { href: "#/" }, "Go back home", icon("arrow", 16)), h("a.btn", { href: "#/browse" }, "Browse films"))), "Not found"];
   }
 
   const scrollPositions = new Map();
@@ -180,10 +182,12 @@
         h("a.btn", { href: "#/" }, "Go home")), "Error"];
     }
     main.replaceChildren(node);
-    document.title = title ? `${title} · MovieRoulette` : "MovieRoulette: discover, track and spin the Letterboxd Top 500";
-    markNav(route.name === "lists" ? "library" : route.name);
+    document.title = title ? `${title} · Frame+` : "Frame+ · Cinema, for the curious";
+    markNav(navFor(route));
     const changedPage = currentHash !== route.hash;
     currentHash = route.hash;
+    document.body.dataset.route = route.name;
+    if (changedPage && !keepScroll) MR.motion?.pageEnter(main);
     requestAnimationFrame(() => root.scrollTo(0, y));
     if (changedPage && !keepScroll) {
       // Move focus to the new page for keyboard and screen-reader users, without scrolling.
@@ -204,13 +208,30 @@
     render({ keepScroll: true });
   });
 
-  // ---------- Header: nav + search with suggestions ----------
-  const NAV = [["home", "#/", "home", "Home"], ["browse", "#/browse", "film", "Browse"], ["library", "#/library/watchlist", "bookmark", "Library"], ["roulette", "#/roulette", "dice", "Roulette"]];
+  // ---------- Shell: sidebar rail (bottom tab bar on phones) + top bar with search ----------
+  // [key, href, icon, label]. The rail never collapses into a hamburger: it becomes an icon rail on
+  // tablets and a bottom tab bar on phones.
+  const NAV = [
+    ["home", "#/", "compass", "Discover"], ["browse", "#/browse", "film", "Films"],
+    ["watchlist", "#/library/watchlist", "bookmark", "Watchlist"], ["diary", "#/library/watched", "diary", "Diary"],
+    ["lists", "#/library/lists", "lists", "Lists"], ["roulette", "#/roulette", "dice", "Roulette"],
+  ];
   const navLinks = new Map();
   let people = null;
 
+  /** The Frame+ wordmark: letters that rise in one by one, and a plus that spins. */
+  function brand(extra = "") {
+    return h(`a.brand${extra}`, { href: "#/", aria: { label: "Frame+ home" } },
+      h("span.brand-word", { aria: { hidden: "true" } }, [..."FRAME"].map((ch, i) => {
+        const letter = h("span.brand-letter", ch);
+        letter.style.setProperty("--i", String(i));
+        return letter;
+      })),
+      h("span.brand-plus", { aria: { hidden: "true" } }, icon("sparkle", 18)));
+  }
+
   const searchInput = h("input.input.header-search-input", {
-    type: "search", placeholder: "Search films, people, genres…", autocomplete: "off", spellcheck: false, maxLength: 100,
+    type: "search", placeholder: "Search movies, directors, genres…", autocomplete: "off", spellcheck: false, maxLength: 100,
     role: "combobox", aria: { label: "Search", autocomplete: "list", expanded: "false", controls: "search-suggestions" },
   });
   const suggestions = h("ul.suggestions", { id: "search-suggestions", role: "listbox", hidden: true, aria: { label: "Suggestions" } });
@@ -288,30 +309,71 @@
   });
   document.addEventListener("click", (e) => { if (!searchBox.contains(e.target)) closeSuggestions(); });
 
+  const isMac = /Mac|iPhone|iPad/.test(root.navigator?.platform || root.navigator?.userAgent || "");
   const searchBox = h("form.header-search", { role: "search", onsubmit: (e) => e.preventDefault() },
-    h("span.header-search-icon", icon("search", 16)), searchInput, suggestions);
+    h("span.header-search-icon", icon("search", 17)), searchInput,
+    h("kbd.search-kbd", { aria: { hidden: "true" } }, isMac ? "⌘K" : "Ctrl K"), suggestions);
 
-  // "/" focuses search, like many film sites.
+  // "/" or Ctrl/Cmd+K focuses search.
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable) return;
+    const isK = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k";
+    if (!isK && (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey)) return;
+    if (!isK && (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable)) return;
     if (document.querySelector("dialog[open]")) return;
     e.preventDefault();
     searchInput.focus();
+    searchInput.select();
   });
 
-  const menuBtn = h("button.icon-btn.menu-btn", { type: "button", aria: { label: "Menu", expanded: "false", controls: "site-nav" } }, icon("menu"));
-  const nav = h("nav.site-nav", { id: "site-nav", aria: { label: "Main" } },
+  const indicator = h("span.rail-indicator", { aria: { hidden: "true" } });
+  const nav = h("nav.rail-nav", { id: "site-nav", aria: { label: "Main" } },
+    indicator,
     NAV.map(([name, href, ic, label]) => {
-      const link = h("a.nav-link", { href }, icon(ic, 17), h("span", label));
+      const link = h(`a.rail-link.rail-${name}`, { href, title: label }, h("span.rail-icon", icon(ic, 19)), h("span.rail-label", label));
       navLinks.set(name, link);
       return link;
     }));
-  menuBtn.addEventListener("click", () => {
-    const open = !header.classList.contains("menu-open");
-    header.classList.toggle("menu-open", open);
-    menuBtn.setAttribute("aria-expanded", String(open));
-  });
+
+  const watchCount = h("span.rail-count", { aria: { hidden: "true" } });
+  navLinks.get("watchlist").append(watchCount);
+
+  // The rail's quote card, with a small hand-drawn wave (SVG built with the DOM, no innerHTML).
+  const wave = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  wave.setAttribute("viewBox", "0 0 120 24");
+  wave.setAttribute("class", "rail-wave");
+  wave.setAttribute("aria-hidden", "true");
+  const wavePath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  wavePath.setAttribute("d", "M2 18c14 0 18-10 30-10s14 8 26 8 16-12 28-12 18 6 32 4");
+  wave.append(wavePath);
+  const quote = h("div.rail-card.spot",
+    h("span.rail-card-icon", icon("reel", 22)),
+    h("p.rail-card-text", "Cinema", h("br"), h("em", "is a feeling.")),
+    wave);
+
+  const rail = document.getElementById("site-rail");
+  rail.setAttribute("aria-label", "Site");
+  rail.replaceChildren(brand(".rail-brand"), nav, quote);
+
+  function moveIndicator() {
+    const on = nav.querySelector(".rail-link.on");
+    if (!on) { indicator.classList.remove("show"); return; }
+    const vertical = getComputedStyle(nav).flexDirection === "column";
+    indicator.classList.add("show");
+    indicator.style.setProperty("--ix", `${on.offsetLeft}px`);
+    indicator.style.setProperty("--iy", `${on.offsetTop}px`);
+    indicator.style.setProperty("--iw", `${on.offsetWidth}px`);
+    indicator.style.setProperty("--ih", `${on.offsetHeight}px`);
+    indicator.classList.toggle("vertical", vertical);
+  }
+  root.addEventListener("resize", MR.ui.debounce(moveIndicator, 80));
+
+  function syncCounts() {
+    const n = library.counts().watchlist;
+    watchCount.textContent = n ? String(n) : "";
+    watchCount.hidden = !n;
+  }
+  library.onChange(syncCounts);
+  syncCounts();
 
   function markNav(name) {
     for (const [key, link] of navLinks) {
@@ -319,25 +381,39 @@
       link.classList.toggle("on", on);
       if (on) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
     }
-    header.classList.remove("menu-open");
-    menuBtn.setAttribute("aria-expanded", "false");
+    requestAnimationFrame(moveIndicator);
   }
 
-  header.replaceChildren(h("div.header-inner",
-    h("a.brand", { href: "#/", aria: { label: "MovieRoulette home" } }, h("span.brand-mark", icon("dice", 20)), h("span.brand-name", "Movie", h("b", "Roulette"))),
-    nav, searchBox, menuBtn));
+  /** Which nav item a route belongs to. */
+  function navFor(route) {
+    if (route.name === "lists") return "lists";
+    if (route.name === "library") return { watched: "diary", lists: "lists", watching: "watchlist" }[route.parts[1]] || "watchlist";
+    if (route.name === "person" || route.name === "film") return "browse";
+    return route.name;
+  }
+
+  const surprise = h("a.icon-btn.top-action.magnetic", { href: "#/roulette", title: "Spin the roulette", aria: { label: "Spin the roulette" } }, icon("dice", 18));
+  const back = h("button.icon-btn.top-back", { type: "button", aria: { label: "Go back" }, title: "Back", onclick: () => history.back() }, icon("arrowLeft", 18));
+
+  header.replaceChildren(h("div.topbar-inner",
+    brand(".top-brand"), back, searchBox, h("div.top-actions", surprise)));
 
   // ---------- Footer ----------
   const footer = document.getElementById("site-footer");
   const generated = root.MOVIE_DATA?.generatedAt ? new Date(root.MOVIE_DATA.generatedAt) : null;
   const ext = (href, label) => h("a", { href, target: "_blank", rel: "noopener noreferrer" }, label);
+  const swatches = h("div.footer-swatches", { aria: { hidden: "true" } }, ["ink", "graphite", "lime", "sand", "blue"].map((c) => h(`span.swatch.swatch-${c}`)));
   footer.replaceChildren(h("div.footer-inner",
-    h("p", "Rankings from ", ext("https://letterboxd.com/official/list/letterboxds-top-500-films/", "Letterboxd's Top 500"),
-      ". Film details, images and the wider catalogue from ", ext("https://www.themoviedb.org", "TMDB"), "."),
-    h("p.muted.small", "This product uses the TMDB API but is not endorsed or certified by TMDB. ",
-      "Your library is stored only in this browser. ",
-      tmdb.enabled ? "Searches are sent to TMDB to find films outside the catalogue." : ""),
-    h("p.muted.small", `${catalogueKeys.size.toLocaleString()} films`, generated && !Number.isNaN(generated.getTime()) ? ` · data updated ${generated.toLocaleDateString()}` : "")));
+    h("div.footer-top", brand(".footer-brand"), h("span.footer-line", { aria: { hidden: "true" } }),
+      h("p.footer-motto", "Discover · Track · Reflect"), h("span.footer-line", { aria: { hidden: "true" } }), swatches),
+    h("div.footer-grid",
+      h("p", "Rankings from ", ext("https://letterboxd.com/official/list/letterboxds-top-500-films/", "Letterboxd's Top 500"),
+        ". Film details, images and the wider catalogue from ", ext("https://www.themoviedb.org", "TMDB"), "."),
+      h("p.muted.small", "This product uses the TMDB API but is not endorsed or certified by TMDB. ",
+        "Your library is stored only in this browser. ",
+        tmdb.enabled ? "Searches are sent to TMDB to find films outside the catalogue." : ""),
+      h("p.muted.small.mono", `${catalogueKeys.size.toLocaleString()} films`, generated && !Number.isNaN(generated.getTime()) ? ` · updated ${generated.toLocaleDateString()}` : "")),
+    h("p.footer-tag", "Cinematic. Minimal. Yours.")));
 
   // ---------- Start ----------
   if (!films.length) {

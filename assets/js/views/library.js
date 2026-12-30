@@ -6,7 +6,7 @@
   const { STATUS_LABELS, PRIORITY_LABELS, LIST_COLORS } = MR.library;
   const views = (MR.views = MR.views || {});
 
-  const SHELVES = [["watchlist", "clock"], ["watching", "play"], ["watched", "eye"]];
+  const SHELVES = [["watchlist", "bookmark"], ["watching", "play"], ["watched", "eye"]];
   const SORTS = {
     manual: ["Your order", null],
     priority: ["Priority", (lib) => (a, b) => (lib.entry(b.key)?.priority || 0) - (lib.entry(a.key)?.priority || 0)],
@@ -140,7 +140,7 @@
       edge: (k, top) => lib.moveToEdge(k, top),
     };
     const empties = {
-      watchlist: [h("h2", "Your watchlist is empty"), h("p.muted", "Press + on any poster, or open a film and choose Watchlist."), h("a.btn.btn-primary", { href: "#/browse" }, "Browse films")],
+      watchlist: [h("h2", "Your watchlist is empty"), h("p.muted", "Press the bookmark on any poster, or open a film and choose Watchlist."), h("a.btn.btn-primary", { href: "#/browse" }, "Browse films")],
       watching: [h("h2", "Nothing in progress"), h("p.muted", "Mark a film as Watching when you start it: handy for long films and box sets.")],
       watched: [h("h2", "No watched films yet"), h("p.muted", "Press the eye on any poster to log it, then rate it with stars.")],
     };
@@ -171,13 +171,28 @@
     // Progress is measured against the ranked Letterboxd films only, not the extra TMDB catalogue.
     const ranked = ctx.films.filter((f) => f.rank).length;
     const pct = ranked ? Math.round((watched.filter((f) => f.rank).length / ranked) * 100) : 0;
-    const stat = (value, label) => h("div.stat", h("span.stat-value", String(value)), h("span.stat-label", label));
+    const stat = (value, label, ic) => h("div.stat.spot", ic ? h("span.stat-icon", icon(ic, 16)) : null, h("span.stat-value", String(value)), h("span.stat-label", label));
+    // Progress ring: an SVG circle whose dash offset is set through CSSOM.
+    const NS = "http://www.w3.org/2000/svg";
+    const ring = document.createElementNS(NS, "svg");
+    ring.setAttribute("viewBox", "0 0 120 120");
+    ring.setAttribute("class", "ring-svg");
+    ring.setAttribute("aria-hidden", "true");
+    for (const cls of ["ring-track", "ring-value"]) {
+      const c = document.createElementNS(NS, "circle");
+      c.setAttribute("cx", "60"); c.setAttribute("cy", "60"); c.setAttribute("r", "52");
+      c.setAttribute("class", cls);
+      ring.append(c);
+    }
+    ring.lastChild.style.setProperty("--pct", String(pct));
     return h("section.stats", { aria: { label: "Your stats" } },
-      stat(c.watchlist, "on watchlist"), stat(c.watching, "watching"), stat(c.watched, "watched"),
-      stat(`${pct}%`, "of the Letterboxd Top 500"), stat(Math.round(minutes / 60), "hours watched"), stat(avg, "average rating"),
-      stat(c.liked, "liked"), stat(c.lists, c.lists === 1 ? "list" : "lists"),
-      h("div.progress", { role: "progressbar", aria: { valuenow: String(pct), valuemin: "0", valuemax: "100", label: "Top 500 progress" } },
-        h("span.progress-bar", { style: `width:${pct}%` })));
+      h("div.ring-card.spot", { role: "progressbar", aria: { valuenow: String(pct), valuemin: "0", valuemax: "100", label: "Top 500 progress" } },
+        h("div.ring", ring, h("span.ring-pct", `${pct}%`)),
+        h("div.ring-text", h("span.ring-title", "Letterboxd Top 500"), h("span.muted.small", `${watched.filter((f) => f.rank).length} of ${ranked} watched`))),
+      h("div.stat-grid",
+        stat(c.watchlist, "on watchlist", "bookmark"), stat(c.watching, "watching", "play"), stat(c.watched, "watched", "eye"),
+        stat(Math.round(minutes / 60), "hours watched", "clock"), stat(avg, "average rating", "star"),
+        stat(c.liked, "liked", "heart"), stat(c.lists, c.lists === 1 ? "list" : "lists", "lists")));
   }
 
   function backupTools() {
@@ -268,9 +283,12 @@
       else host.replaceChildren(listsIndex());
     });
 
+    const titles = { watchlist: ["Watchlist", "Films saved for later, in your order"], watching: ["Watching", "Films you've started"],
+      watched: ["Diary", "Everything you've watched, with your ratings"], lists: ["Lists", "Collections you curate"] };
     return h("div.library",
-      h("div.page-head", h("h1", "Your library"),
-        h("a.btn", { href: `#/roulette?source=${tab === "watching" || tab === "watched" ? tab : "watchlist"}` }, icon("dice", 16), "Spin from here")),
+      h("div.page-head",
+        h("div", h("p.eyebrow", "Your library"), h("h1.page-title", titles[tab][0]), h("p.muted", titles[tab][1])),
+        h("a.btn.magnetic", { href: `#/roulette?source=${tab === "watching" || tab === "watched" ? tab : "watchlist"}` }, icon("dice", 16), "Spin from here")),
       statsHost,
       tabsNav,
       host,

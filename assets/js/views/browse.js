@@ -2,7 +2,7 @@
 /* Browse: search, facet filters with live counts, removable chips, sorting, grid/list, URL sync. */
 (function (root) {
   const MR = root.MR;
-  const { h, icon, ctx, poster, filmHref, browseHref, personHref, filmCard, chip, optionChip, debounce, starsText, statusBadge } = MR.ui;
+  const { h, icon, ctx, poster, filmHref, browseHref, personHref, filmCard, chip, optionChip, debounce, starsText, statusBadge, genreIcon, setGenreVars } = MR.ui;
   const views = (MR.views = MR.views || {});
   const PAGE = 60;
   const VIEW_KEY = "movieroulette-browse-view";
@@ -123,7 +123,7 @@
     });
     search.value = f.q;
     const sort = h("select.input", { aria: { label: "Sort by" } });
-    const title = h("h1");
+    const title = h("h1.page-title");
     const count = h("p.result-count", { aria: { live: "polite" } });
     const chipsBar = h("div.chips-bar");
     const facets = h("aside.facets", { aria: { label: "Filters" } });
@@ -142,6 +142,7 @@
       render();
     };
     const toggleIn = (key, value) => update({ [key]: f[key].includes(value) ? f[key].filter((v) => v !== value) : [...f[key], value] });
+    const strip = genreStrip(update);
 
     search.addEventListener("input", debounce(() => update({ q: search.value }), 180));
     sort.addEventListener("change", () => update({ sort: sort.value }));
@@ -222,6 +223,7 @@
     }
 
     function render() {
+      strip.fill(f);
       renderFacets(facets, f, update, toggleIn);
       renderResults();
     }
@@ -233,7 +235,8 @@
     render();
 
     return h("div.browse",
-      h("div.page-head", title, count),
+      h("div.page-head", h("div", h("p.eyebrow", "The catalogue"), title), count),
+      strip.node,
       h("div.toolbar",
         h("div.search-box", icon("search", 18), search),
         toggleBtn,
@@ -242,6 +245,25 @@
       chipsBar,
       h("div.browse-layout", facets, results));
   };
+
+  /** A scrollable strip of genre pills, each glowing in its own hue; one click filters to that genre. */
+  function genreStrip(update) {
+    const C = ctx.core;
+    const node = h("div.genre-strip", { role: "group", aria: { label: "Quick genre filter" } });
+    const genres = C.tally(ctx.films, C.FACETS.genres).map(([g]) => g);
+    const fill = (f) => {
+      const all = h(`button.genre-pill${f.genres.length ? "" : ".on"}`, { type: "button", aria: { pressed: String(!f.genres.length) },
+        onclick: () => update({ genres: [] }) }, icon("sparkle", 14), "All");
+      node.replaceChildren(all, ...genres.map((g) => {
+        const on = f.genres.length === 1 && f.genres[0] === g;
+        const pill = h(`button.genre-pill${on ? ".on" : ""}`, { type: "button", aria: { pressed: String(on) },
+          onclick: () => update({ genres: on ? [] : [g] }) }, icon(genreIcon(g), 14), g);
+        setGenreVars(pill, g);
+        return pill;
+      }));
+    };
+    return { node, fill };
+  }
 
   views.browse.listRow = listRow;
 })(globalThis);
