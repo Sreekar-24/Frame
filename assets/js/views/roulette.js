@@ -19,8 +19,15 @@
   // Sources whose films are not filtered by "skip watched" (it would empty them or contradict them).
   const IGNORE_SKIP = new Set(["watching", "watched"]);
   const RUNTIME = [["Any length", 0], ["Under 90 min", 89], ["Under 2 hours", 120], ["Under 2½ hours", 150]];
+  // Same cut-offs as Browse, so a shared link means the same thing on both pages.
+  const TOP = [["Any rank", 0], ["Top 500", 500], ["Top 250", 250], ["Top 100", 100], ["Top 50", 50], ["Top 25", 25]];
+  const RATING = [["Any rating", 0], ["7+", 7], ["7.5+", 7.5], ["8+", 8], ["8.5+", 8.5]];
+  const VOTES = [["Any number", 0], ["500+", 500], ["1,000+", 1000], ["5,000+", 5000], ["10,000+", 10000]];
+  const FACET_LIMIT = 25;   // country / language selects list the most common values only
 
   const reducedMotion = () => root.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const fromPresets = (presets, value) => (presets.some(([, v]) => v === value) ? value : 0);
+  let moreOpen = false;   // "More filters" stays open across re-renders once the user opens it
 
   function readOptions(params) {
     const source = SOURCES.some(([v]) => v === params.get("source")) ? params.get("source") : "all";
@@ -31,6 +38,11 @@
       person: (params.get("person") || "").slice(0, 120),
       decade: Number(params.get("decade")) || 0,
       runtimeMax: Number(params.get("runtime")) || 0,
+      top: fromPresets(TOP, Number(params.get("top"))),
+      ratingMin: fromPresets(RATING, Number(params.get("rt"))),
+      votesMin: fromPresets(VOTES, Number(params.get("v"))),
+      country: (params.get("c") || "").slice(0, 80),
+      language: (params.get("lang") || "").slice(0, 80),
       skipWatched: params.get("watched") !== "1",
     };
   }
@@ -43,6 +55,11 @@
     if (o.source === "person" && o.person) p.set("person", o.person);
     if (o.decade) p.set("decade", String(o.decade));
     if (o.runtimeMax) p.set("runtime", String(o.runtimeMax));
+    if (o.top) p.set("top", String(o.top));
+    if (o.ratingMin) p.set("rt", String(o.ratingMin));
+    if (o.votesMin) p.set("v", String(o.votesMin));
+    if (o.country) p.set("c", o.country);
+    if (o.language) p.set("lang", o.language);
     if (!o.skipWatched) p.set("watched", "1");
     const qs = p.toString();
     history.replaceState(null, "", `#/roulette${qs ? `?${qs}` : ""}`);
@@ -51,14 +68,15 @@
   /** Films the roulette can pick from under the current options. */
   function pool(o) {
     const lib = ctx.library;
+    const C = ctx.core;
     let films;
     if (o.source === "watchlist" || o.source === "watching" || o.source === "watched") films = lib.keysWithStatus(o.source).map((k) => ctx.byKey.get(k)).filter(Boolean);
     else if (o.source === "list") films = (lib.list(o.list)?.items || []).map((k) => ctx.byKey.get(k)).filter(Boolean);
     else films = ctx.films;
     if (o.source === "genre" && o.genre) films = films.filter((f) => f.genres.includes(o.genre));
-    if (o.source === "person" && o.person) films = films.filter((f) => ctx.core.ROLE_FIELDS.some(([field]) => ctx.core.namesFor(f, field).includes(o.person)));
-    if (o.decade) films = films.filter((f) => f.decade === o.decade);
-    if (o.runtimeMax) films = films.filter((f) => f.runtime && f.runtime <= o.runtimeMax);
+    if (o.source === "person" && o.person) films = films.filter((f) => C.ROLE_FIELDS.some(([field]) => C.namesFor(f, field).includes(o.person)));
+    const filters = C.rouletteFilters(o);
+    films = films.filter((f) => C.matches(f, filters));
     if (o.skipWatched && !IGNORE_SKIP.has(o.source)) films = films.filter((f) => lib.statusOf(f.key) !== "watched");
     return films;
   }
@@ -211,11 +229,26 @@
         (v) => set({ person: v })));
     }
     const decades = C.tally(ctx.films, C.FACETS.decades).map(([d]) => d).sort((a, b) => a - b);
+    // The most common countries / languages, plus the current choice if it came from a shared link.
+    const topValues = (facet, current) => {
+      const values = C.tally(ctx.films, C.FACETS[facet]).slice(0, FACET_LIMIT).map(([v, n]) => [v, `${v} (${n})`]);
+      return current && !values.some(([v]) => v === current) ? [...values, [current, current]] : values;
+    };
+    const refined = [o.top, o.ratingMin, o.votesMin, o.country, o.language].filter(Boolean).length;
     return h("div.roulette-options",
       select("Spin from", o.source, SOURCES, (v) => set({ source: v })),
       extra,
-      select("Decade", o.decade, [[0, "Any decade"], ...decades.map((d) => [d, C.decadeLabel(d)])], (v) => set({ decade: Number(v) })),
-      select("Runtime", o.runtimeMax, RUNTIME.map(([label, v]) => [v, label]), (v) => set({ runtimeMax: Number(v) })),
+      select("Letterboxd rank", o.top, TOP.map(([label, v]) => [v, label]), (v) => set({ top: Number(v) })),
+      h("div.field-grid",
+        select("Decade", o.decade, [[0, "Any decade"], ...decades.map((d) => [d, C.decadeLabel(d)])], (v) => set({ decade: Number(v) })),
+        select("Runtime", o.runtimeMax, RUNTIME.map(([label, v]) => [v, label]), (v) => set({ runtimeMax: Number(v) }))),
+      h("details.roulette-more", { open: moreOpen || refined > 0, ontoggle: (e) => { moreOpen = e.target.open; } },
+        h("summary", "More filters", refined ? h("span.count-pill", String(refined)) : null),
+        h("div.field-grid",
+          select("TMDB rating", o.ratingMin, RATING.map(([label, v]) => [v, label]), (v) => set({ ratingMin: Number(v) })),
+          select("TMDB votes", o.votesMin, VOTES.map(([label, v]) => [v, label]), (v) => set({ votesMin: Number(v) })),
+          select("Country", o.country, [["", "Any country"], ...topValues("countries", o.country)], (v) => set({ country: v })),
+          select("Language", o.language, [["", "Any language"], ...topValues("languages", o.language)], (v) => set({ language: v })))),
       IGNORE_SKIP.has(o.source) ? null : h("label.check-row",
         h("input", { type: "checkbox", checked: o.skipWatched, onchange: (e) => set({ skipWatched: e.target.checked }) }),
         h("span.check-label", "Skip films I've watched")));
@@ -290,6 +323,7 @@
         h("a.btn", { href: filmHref(film) }, "Open film page"),
       ];
       result.replaceChildren(MR.filmView.renderFilm(film, { mode: "result", actions }));
+      MR.motion?.ambient(film.poster || film.backdrop || null);   // the backdrop wash follows the winner
       result.focus({ preventScroll: true });
       result.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
     }

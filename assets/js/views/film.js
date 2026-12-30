@@ -288,6 +288,8 @@
     const view = h(`article.film-view.film-view-${mode}${film.partial ? ".loading-details" : ""}`,
       { dataset: { key: film.key, ambient: mode === "page" ? film.poster || film.backdrop || "" : "" } }, hero, body, more, directorRows);
     if (film.genres[0]) MR.ui.setGenreVars(view, film.genres[0]);
+    // Tint the whole page with this film: genre hues straight away, refined by the poster's own colours.
+    MR.motion?.filmTint(film.poster || film.backdrop || "", film.genres[0] ? MR.ui.genreHue(film.genres[0]) : null);
     // Films from the TMDB catalogue or live search load their cast, synopsis etc. on first open.
     if (film.partial) {
       ctx.ensureDetails(film).then(() => {

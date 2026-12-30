@@ -182,6 +182,9 @@
     if (currentHash && !keepScroll) scrollPositions.set(currentHash, root.scrollY);
     const y = keepScroll ? root.scrollY : scrollPositions.get(route.hash) ?? 0;
     let node; let title;
+    // Page-level themes are set by the view being rendered; reset them so they never leak across pages.
+    MR.ui.clearGenreTheme();
+    MR.motion?.filmTint(null);
     try {
       [node, title] = (ROUTES[route.name] || (() => notFound()))(route);
     } catch (err) {

@@ -203,6 +203,40 @@ test("activeFilterCount and effectiveSort", () => {
   assert.equal(C.effectiveSort(C.normalizeFilters({ sort: "relevance" })), "rank");
 });
 
+test("ratingMin keeps one decimal (7.5 is not rounded to 8)", () => {
+  assert.equal(C.normalizeFilters({ ratingMin: 7.5 }).ratingMin, 7.5);
+  assert.equal(C.normalizeFilters({ ratingMin: "8.54" }).ratingMin, 8.5, "rounded to 0.1");
+  assert.equal(C.normalizeFilters({ ratingMin: 12 }).ratingMin, 0, "out of range is dropped");
+  assert.deepEqual(C.query(library, { ratingMin: 8.5 }).map((f) => f.rank), [1, 2]);
+  assert.deepEqual(C.query(library, { ratingMin: 8.6 }).map((f) => f.rank), [1]);
+  const params = C.filtersToParams({ ratingMin: 8.5 });
+  assert.equal(params.get("rt"), "8.5");
+  assert.equal(C.paramsToFilters(new URLSearchParams("rt=8.5")).ratingMin, 8.5);
+});
+
+test("votesMin filters on TMDB vote count, round-trips and counts as a filter", () => {
+  assert.deepEqual(C.query(library, { votesMin: 1000 }).map((f) => f.rank), [1, 2]);
+  assert.deepEqual(C.query(library, { votesMin: 2000 }).map((f) => f.rank), [2]);
+  assert.equal(C.normalizeFilters({ votesMin: -5 }).votesMin, 0);
+  assert.equal(C.filtersToParams({ votesMin: 1000 }).get("v"), "1000");
+  assert.equal(C.paramsToFilters(new URLSearchParams("v=1000")).votesMin, 1000);
+  assert.equal(C.activeFilterCount({ votesMin: 1000 }), 1);
+  assert.equal(C.activeFilterCount({ votesMin: 1000, ratingMin: 7.5 }), 2);
+});
+
+test("rouletteFilters maps the roulette options onto catalogue filters", () => {
+  const pick = (o) => library.filter((film) => C.matches(film, C.rouletteFilters(o))).map((f) => f.rank);
+  assert.deepEqual(pick({}), [1, 2, 3]);
+  assert.deepEqual(pick({ top: 2 }), [1, 2], "Top N keeps ranks 1..N");
+  assert.deepEqual(pick({ decade: 1980 }), [3]);
+  assert.deepEqual(pick({ country: "France" }), [3]);
+  assert.deepEqual(pick({ language: "Japanese" }), [1, 2]);
+  assert.deepEqual(pick({ ratingMin: 8.5, votesMin: 2000 }), [2]);
+  assert.deepEqual(pick({ runtimeMax: 140 }), [1]);
+  const unranked = C.loadFilms({ films: [raw({ rank: 0, title: "Unranked", url: "https://letterboxd.com/film/unranked/" })] });
+  assert.equal(unranked.filter((film) => C.matches(film, C.rouletteFilters({ top: 100 }))).length, 0, "unranked films are outside any Top N");
+});
+
 test("buildPeople indexes every role", () => {
   const people = C.buildPeople(library);
   assert.equal(people.get("Akira Kurosawa").roles.Director, 1);

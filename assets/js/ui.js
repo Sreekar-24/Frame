@@ -162,6 +162,14 @@
     return node;
   }
 
+  /** Remove a genre page theme from <body> (set by Browse when exactly one genre is selected). */
+  function clearGenreTheme() {
+    const body = document.body;
+    delete body.dataset.genre;
+    body.style.removeProperty("--theme-1");
+    body.style.removeProperty("--theme-2");
+  }
+
   // ---------- Shared app context (set by app.js) ----------
   const ctx = { films: [], byKey: new Map(), library: null, core: null, go: null };
 
@@ -452,6 +460,6 @@
     h, append, icon, ctx, filmHref, personHref, browseHref, poster, filmCard, statusBadge, row,
     starRating, starsText, toast, dialog, confirmDialog, formDialog, newListDialog, listPicker,
     chip, optionChip, debounce, downloadText, toggleStatusToast, STATUS_ICON,
-    cssUrl, setImageVar, genreHue, genreIcon, setGenreVars, initials,
+    cssUrl, setImageVar, genreHue, genreIcon, setGenreVars, clearGenreTheme, initials,
   };
 })(globalThis);

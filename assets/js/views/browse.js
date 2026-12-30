@@ -13,6 +13,7 @@
   const RUNTIME_PRESETS = [["Any length", 0, 0], ["Under 90 min", 0, 89], ["90–120 min", 90, 120], ["2–3 hours", 121, 180], ["Over 3 hours", 181, 0]];
   const RATING_PRESETS = [["Any", 0], ["7+", 7], ["7.5+", 7.5], ["8+", 8], ["8.5+", 8.5]];
   const RANK_PRESETS = [["Any", 0], ["Top 500", 500], ["Top 250", 250], ["Top 100", 100], ["Top 50", 50], ["Top 25", 25]];
+  const VOTE_PRESETS = [["Any", 0], ["500+", 500], ["1,000+", 1000], ["5,000+", 5000], ["10,000+", 10000]];
 
   const libCtx = () => ({ statusOf: (k) => ctx.library.statusOf(k), inList: (id, k) => ctx.library.inList(id, k) });
 
@@ -54,6 +55,7 @@
     if (f.runtimeMin || f.runtimeMax) chips.push(chip(`${f.runtimeMin || 0}–${f.runtimeMax || "∞"} min`, () => update({ runtimeMin: 0, runtimeMax: 0 })));
     if (f.ratingMin) chips.push(chip(`TMDB ${f.ratingMin}+`, () => update({ ratingMin: 0 })));
     if (f.rankMax) chips.push(chip(`Top ${f.rankMax}`, () => update({ rankMax: 0 })));
+    if (f.votesMin) chips.push(chip(`${f.votesMin.toLocaleString()}+ votes`, () => update({ votesMin: 0 })));
     if (f.person) chips.push(chip(f.person, () => update({ person: "" })));
     if (f.list) chips.push(chip(`List: ${ctx.library.list(f.list)?.name || "unknown"}`, () => update({ list: "" })));
     return chips;
@@ -107,7 +109,8 @@
         presetSelect("Runtime", RUNTIME_PRESETS, (p) => p[1] === f.runtimeMin && p[2] === f.runtimeMax,
           (p) => update({ runtimeMin: p[1], runtimeMax: p[2] })),
         presetSelect("TMDB rating", RATING_PRESETS, (p) => p[1] === f.ratingMin, (p) => update({ ratingMin: p[1] })),
-        presetSelect("Letterboxd rank", RANK_PRESETS, (p) => p[1] === f.rankMax, (p) => update({ rankMax: p[1] })))),
+        presetSelect("Letterboxd rank", RANK_PRESETS, (p) => p[1] === f.rankMax, (p) => update({ rankMax: p[1] })),
+        presetSelect("TMDB votes", VOTE_PRESETS, (p) => p[1] === f.votesMin, (p) => update({ votesMin: p[1] })))),
       facetGroup("Country", optionList("countries"), { collapsed: 12 }),
       facetGroup("Original language", optionList("languages"), { collapsed: 12 })].filter(Boolean));
   }
@@ -164,6 +167,7 @@
       chipsBar.replaceChildren(...activeChips(f, update));
       viewBtns.forEach((b, i) => b.setAttribute("aria-pressed", String(view === ["grid", "list"][i])));
       toggleLabel.textContent = active ? `Filters (${active})` : "Filters";
+      setGenreTheme(f);
       const liveBlock = liveSection(list);
       if (!list.length) {
         results.replaceChildren(...[h("div.empty-state", h("h2", liveBlock ? "No films in the catalogue match" : "No films match"),
@@ -264,6 +268,23 @@
       }));
     };
     return { node, fill };
+  }
+
+  /**
+   * A single-genre browse is that genre's page: body[data-genre] switches on its themed backdrop,
+   * motif and heading animation (see "Genre pages" in app.css). The router clears it on navigation.
+   */
+  function setGenreTheme(f) {
+    const body = root.document.body;
+    const genre = f.genres.length === 1 ? f.genres[0] : "";
+    if (genre) {
+      const [a, b] = MR.ui.genreHue(genre);
+      body.dataset.genre = genre;
+      body.style.setProperty("--theme-1", a);
+      body.style.setProperty("--theme-2", b);
+    } else {
+      MR.ui.clearGenreTheme();
+    }
   }
 
   views.browse.listRow = listRow;

@@ -19,6 +19,12 @@
     return Number.isFinite(n) && n >= min && n <= max ? Math.round(n) : 0;
   }
 
+  /** Like toInt, but keeps one decimal place (for ratings such as 7.5). */
+  function toDecimal(v, min, max) {
+    const n = typeof v === "number" ? v : Number.parseFloat(text(v));
+    return Number.isFinite(n) && n >= min && n <= max ? Math.round(n * 10) / 10 : 0;
+  }
+
   function safeUrl(value, hosts) {
     try {
       const url = new URL(text(value));
@@ -346,13 +352,15 @@
 
   const DEFAULT_FILTERS = Object.freeze({
     q: "", status: "all", genres: [], genreMode: "any", excludeGenres: [], decades: [],
-    yearMin: 0, yearMax: 0, runtimeMin: 0, runtimeMax: 0, ratingMin: 0, rankMax: 0,
+    yearMin: 0, yearMax: 0, runtimeMin: 0, runtimeMax: 0, ratingMin: 0, rankMax: 0, votesMin: 0,
     countries: [], languages: [], keywords: [], person: "", list: "", sort: "",
   });
   const LIST_FILTERS = ["genres", "excludeGenres", "decades", "countries", "languages", "keywords"];
+  // [min, max, parser]. Ratings keep one decimal so presets like 7.5+ survive normalisation and the URL.
   const NUMBER_FILTERS = {
-    yearMin: [1870, 2100], yearMax: [1870, 2100], runtimeMin: [1, 1500], runtimeMax: [1, 1500],
-    ratingMin: [1, 10], rankMax: [1, 100000],
+    yearMin: [1870, 2100, toInt], yearMax: [1870, 2100, toInt], runtimeMin: [1, 1500, toInt],
+    runtimeMax: [1, 1500, toInt], ratingMin: [1, 10, toDecimal], rankMax: [1, 100000, toInt],
+    votesMin: [1, 1e9, toInt],
   };
 
   function normalizeFilters(input = {}) {
@@ -365,7 +373,7 @@
         ? textList(input[key], 20).map(Number).filter((d) => Number.isInteger(d) && d % 10 === 0 && d >= 1870 && d <= 2100)
         : textList(input[key], 40);
     }
-    for (const [key, [min, max]] of Object.entries(NUMBER_FILTERS)) f[key] = toInt(input[key], min, max);
+    for (const [key, [min, max, parse]] of Object.entries(NUMBER_FILTERS)) f[key] = parse(input[key], min, max);
     f.person = text(input.person).slice(0, 120);
     f.list = text(input.list).slice(0, 60);
     f.sort = Object.hasOwn(SORTS, input.sort) && input.sort ? input.sort : "";
@@ -410,6 +418,7 @@
     if (f.runtimeMax && (!film.runtime || film.runtime > f.runtimeMax)) return false;
     if (f.ratingMin && film.rating < f.ratingMin) return false;
     if (f.rankMax && (!film.rank || film.rank > f.rankMax)) return false;
+    if (f.votesMin && (film.votes || 0) < f.votesMin) return false;
     if (skip !== "countries" && f.countries.length && !f.countries.some((c) => has(film.countries, c))) return false;
     if (skip !== "languages" && f.languages.length && !has(f.languages, film.originalLanguage)) return false;
     if (skip !== "keywords" && f.keywords.length && !f.keywords.every((k) => has(film.keywords, k))) return false;
@@ -438,10 +447,21 @@
     return new Map(tally(pool, FACETS[facet]));
   }
 
+  /**
+   * Roulette options -> normalised filters, so the wheel narrows its pool with the same rules as Browse.
+   * `top` is a Letterboxd Top-N cut-off (unranked films drop out); country and language are single values.
+   */
+  function rouletteFilters(o = {}) {
+    return normalizeFilters({
+      rankMax: o.top, ratingMin: o.ratingMin, votesMin: o.votesMin, runtimeMax: o.runtimeMax,
+      decades: o.decade ? [o.decade] : [], countries: o.country ? [o.country] : [], languages: o.language ? [o.language] : [],
+    });
+  }
+
   // ---------- Filters <-> URL query string (so searches can be bookmarked and shared) ----------
   const URL_KEYS = { q: "q", status: "status", genres: "g", genreMode: "gm", excludeGenres: "xg", decades: "d",
     yearMin: "y1", yearMax: "y2", runtimeMin: "r1", runtimeMax: "r2", ratingMin: "rt", rankMax: "top",
-    countries: "c", languages: "lang", keywords: "k", person: "p", list: "list", sort: "sort" };
+    votesMin: "v", countries: "c", languages: "lang", keywords: "k", person: "p", list: "list", sort: "sort" };
 
   function filtersToParams(input) {
     const f = normalizeFilters(input);
@@ -518,7 +538,7 @@
     ROLE_FIELDS, namesFor, buildPeople, tally, FACETS,
     tokens, searchScore,
     STATUSES, SORTS, SORT_LABELS, DEFAULT_FILTERS, normalizeFilters, effectiveSort, activeFilterCount,
-    matches, query, facetCounts, filtersToParams, paramsToFilters,
+    matches, query, facetCounts, filtersToParams, paramsToFilters, rouletteFilters,
     similarFilms, randomIndex, dailyIndex, formatRuntime, decadeLabel,
   };
 });
